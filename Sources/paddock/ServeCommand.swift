@@ -6,12 +6,16 @@ struct Serve: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         abstract: "Keep warm clones of golden images running headless, ready to hand out.",
         discussion: """
-            serve keeps a warm VM in each of its slots, two of each image by default, which is as \
-            many VMs as macOS runs at once; a Linux image can have more. It clones the image into each slot \
-            with the slot's own machine identifier and MAC address, boots it until its guest agent \
-            answers and saves its state, all the slots at the same time. Each slot then restores a fresh clone of its \
-            saved state and keeps it running; if that VM stops, the slot restores another. A state that \
-            won't restore, as while the Mac's screen is locked, gets a fresh clone booted instead. \
+            serve keeps slots of each image it's given, two by default. It clones the image into \
+            each slot with the slot's own machine identifier and MAC address, boots it until its \
+            guest agent answers and saves its state. Each slot then restores a fresh clone of its \
+            saved state and keeps it running, warm; with --warm, only that many of an image's slots \
+            stay warm, and the others wait cold, restoring when an acquire asks, in about a second \
+            for Linux and 7 to 9 seconds for macOS. VMs run as memory allows: their costs together stay \
+            within --memory, and at most two are macOS VMs. To make room for an acquire, serve \
+            stops a warm VM of another image that nobody holds. If a warm VM stops, its slot \
+            restores another. A state that won't restore, as while the Mac's screen is locked, \
+            gets a fresh clone booted instead. \
             'paddock acquire' takes a warm VM, of the image --image names when serve has more than \
             one, and 'paddock release' hands it back to be wiped \
             and replaced; they reach serve through a socket in the paddock home that only you \
@@ -30,8 +34,14 @@ struct Serve: AsyncParsableCommand {
     @Argument(help: "Golden images to clone, with the guest agent installed; each gets slots of its own.")
     var images: [String]
 
-    @Option(help: "Warm VMs to keep of each image. macOS runs at most two macOS VMs at once: 2 of one macOS image, 1 each of two, or 1 on a Mac that also runs another VM. A Linux or Windows image can have any number, as memory allows.")
+    @Option(help: "Slots of each image, the most of its VMs at once, each a saved state on disk. A macOS image has at most 2, as macOS runs at most two macOS VMs at once; a Linux or Windows image can have any number.")
     var slots = 2
+
+    @Option(help: "VMs of each image to keep running for nobody, ready at once; its other slots restore when an acquire asks. Default: every slot.")
+    var warm: Int?
+
+    @Option(help: "GB of this Mac's memory the VMs may take, each counted at what it costs the Mac. Default: all but 8 GB.")
+    var memory: Int?
 
     @Flag(help: "Give each VM its own userspace network (paddock-net) instead of the shared NAT.")
     var userspace = false
@@ -55,6 +65,12 @@ struct Serve: AsyncParsableCommand {
         guard slots >= 1 else {
             throw ValidationError("--slots is at least 1")
         }
+        if let warm, !(0...slots).contains(warm) {
+            throw ValidationError("--warm is 0 to --slots")
+        }
+        if let memory, memory < 1 {
+            throw ValidationError("--memory is at least 1 GB")
+        }
         if join != nil, control == nil {
             throw ValidationError("--join needs --control, the control plane's URL")
         }
@@ -62,23 +78,32 @@ struct Serve: AsyncParsableCommand {
 
     func run() async throws {
         let home = PaddockHome.fromEnvironment()
-        let macImages = try images.filter { try home.bundle(named: $0).readConfig().isMac }
-        if macImages.count * slots > 2 {
-            throw PaddockError(macImages.count == 1 ? "--slots is 1 or 2 for a macOS image: macOS runs at most two macOS VMs at once"
-                : "macOS runs at most two macOS VMs at once, and \(macImages.joined(separator: ", ")) are macOS images: "
-                    + "serve at most two of them, with --slots 1")
+        let offered = try images.map { name in
+            let config = try home.bundle(named: name).readConfig()
+            var count = slots
+            if config.isMac && slots > ServeRoom.macOSLimit {
+                count = ServeRoom.macOSLimit
+                print("'\(name)' is a macOS image, so it has \(count) slots: macOS runs at most two macOS VMs at once")
+            }
+            return WarmPool.Offered(name: name, slots: count, warm: min(warm ?? count, count), isMac: config.isMac,
+                                    cost: VMSizing.hostMemory(for: config.memorySize, linux: !config.isMac, desktop: config.hasScreen))
         }
+        let total = ProcessInfo.processInfo.physicalMemory
+        // shortcut: 8 GB for macOS and its apps, so the 36 GB Studio keeps its two 8 GB macOS VMs, at warn
+        // pressure; tune once hosts run other workloads.
+        let budget = memory.map { UInt64($0) << 30 } ?? (total > 8 << 30 ? total - (8 << 30) : 0)
         // Joined before any VM boots, so a bad token or URL fails in seconds.
         var identity: ControlIdentity?
         if let control {
             identity = try await ControlEnrollment.identity(control: try ControlEnrollment.url(control), join: join,
                                                             home: .fromEnvironment())
         }
-        try await WarmPool.serve(images: images, slots: slots, userspaceNetwork: userspace, control: identity)
+        try await WarmPool.serve(images: offered, budget: budget, userspaceNetwork: userspace, control: identity)
     }
 }
 
-/// A slot that always holds a warm VM: a clone restored from the slot's own saved state.
+/// A slot of one image: its own saved state, and a warm VM restored from it, or none while it's
+/// cold.
 ///
 /// A saved state only restores with the machine identifier and MAC address it was saved with,
 /// so the slot keeps one identity, and its VMs run one at a time.
@@ -98,6 +123,12 @@ final class Slot {
     private var running: [Running] = []  // requests for the VM handed out, which keep it in use until they end
     private struct Running { weak var responder: Responder? }
     var emptyReason: String? { didSet { noteState() } }  // why the slot holds no VM, after a refill failed
+    /// What a task of serve's is doing with the slot: while one is, nothing else starts on it, and
+    /// it counts against this Mac's room even before its VM runs.
+    enum Work { case saving, restoring, stopping }
+    var work: Work? { didSet { noteState() } }
+    var nextTry: ContinuousClock.Instant?  // after a failure: the slot isn't tried again before this
+    var retryWait = Duration.seconds(5)    // the wait after the next failure: doubles to 5 minutes
     private(set) var stateSince = ContinuousClock.now
     private var lastState = "preparing"
 
@@ -109,8 +140,8 @@ final class Slot {
 
     /// What the slot reports: its image and state, and its VM's name while it has one.
     var report: ControlLink.SlotReport {
-        ControlLink.SlotReport(number: number, emptyReason: emptyReason, assigned: assigned,
-                               warm: warmAddress != nil, vm: current?.name, image: image)
+        ControlLink.SlotReport(number: number, emptyReason: emptyReason, assigned: assigned, warm: warmAddress != nil,
+                               cold: saved != nil && current == nil && work == nil, vm: current?.name, image: image)
     }
 
     private func noteState() {
@@ -178,8 +209,17 @@ final class WarmPool {
     private var checkedImages: Set<String> = []  // the first slot of an image to boot checks the image for all
     private var controlClient: ControlClient?
 
-    static func serve(images: [String], slots: Int, userspaceNetwork: Bool, control: ControlIdentity? = nil) async throws {
-        let pool = WarmPool(images: images, slots: slots, userspaceNetwork: userspaceNetwork, control: control)
+    /// An image serve hands out clones of.
+    struct Offered {
+        let name: String
+        let slots: Int
+        let warm: Int       // VMs of it to keep running for nobody
+        let isMac: Bool
+        let cost: UInt64    // what one of its VMs costs this Mac, as VMSizing counts it
+    }
+
+    static func serve(images: [Offered], budget: UInt64, userspaceNetwork: Bool, control: ControlIdentity? = nil) async throws {
+        let pool = WarmPool(images: images, budget: budget, userspaceNetwork: userspaceNetwork, control: control)
         defer { withExtendedLifetime(pool) {} }
         try await pool.run()
     }
@@ -194,19 +234,26 @@ final class WarmPool {
     nonisolated static let defaultLease = 3600  // seconds a VM handed out may go unused
     private var lapses: [(vm: String, why: String)] = []  // the last VMs that lapsed, for their holders' next requests
 
-    private let images: [String]
+    private let images: [String]  // in the order given, which goes first when room is short
+    private let offered: [String: Offered]
+    private let room: ServeRoom
     private let sampler = UsageSampler()
     private var usage: (mac: MacUsage, vms: [String: VMUsage])?
     private var pressureWarned = 0  // the highest pressure level serve has warned about
 
-    private init(images: [String], slots: Int, userspaceNetwork: Bool, control: ControlIdentity?) {
+    private init(images: [Offered], budget: UInt64, userspaceNetwork: Bool, control: ControlIdentity?) {
         // Numbered across images, so a slot number names one slot in serve's log and in top.
-        self.slots = images.enumerated().flatMap { index, image in
-            (1...slots).map { Slot(number: index * slots + $0, image: image) }
+        var slots: [Slot] = []
+        for image in images {
+            let first = slots.count
+            slots += (1...image.slots).map { Slot(number: first + $0, image: image.name) }
         }
+        self.slots = slots
         self.userspaceNetwork = userspaceNetwork
         self.control = control
-        self.images = images
+        self.images = images.map(\.name)
+        offered = Dictionary(uniqueKeysWithValues: images.map { ($0.name, $0) })
+        room = ServeRoom(budget: budget)
     }
 
     /// The slots of `image`.
@@ -279,17 +326,19 @@ final class WarmPool {
         let now = ContinuousClock.now
         return MacStatus(name: ControlClient.computerName, image: images.count == 1 ? images[0] : nil, online: true, usage: usage?.mac,
                          slots: slots.map { slot in
-                             var report = slot.report
+                             var report = report(of: slot)
                              report.age = Int((now - slot.stateSince).components.seconds)
                              report.usage = slot.current.flatMap { usage?.vms[$0.name] }
                              return report
                          })
     }
 
-    /// Prepares the slots at the same time, fills them and serves until Ctrl-C or SIGTERM, which
-    /// exit the process. Fails only if no slot could start.
+    /// Saves every slot's state, as room allows, fills the warm ones and serves until Ctrl-C or
+    /// SIGTERM, which exit the process. Fails only if no slot could start.
     private func run() async throws {
-        warnAboutMemory()
+        let costs = images.compactMap { name in offered[name].map { "'\(name)' \(ByteFormat.memory($0.cost))" } }
+        print("VMs may take \(ByteFormat.memory(room.budget)) of this Mac's \(ByteFormat.memory(ProcessInfo.processInfo.physicalMemory)) "
+            + "(--memory), each counted at what it costs the Mac: " + costs.joined(separator: ", "))
         // Listen before booting anything: a second serve fails here, and an acquire made
         // during startup waits for the first warm VM.
         server = try LineServer(path: home.socketURL.path, queue: .main) { [weak self] line, responder in
@@ -309,18 +358,18 @@ final class WarmPool {
         if let control {
             link(to: control)
         }
-        await withTaskGroup(of: Void.self) { group in
-            for slot in slots {
-                group.addTask { await self.prepare(slot) }
-            }
+        rebalance()
+        // Until every slot has saved its state or failed to: they start as room frees.
+        while slots.contains(where: { $0.saved == nil && $0.emptyReason == nil }) {
+            try await Task.sleep(for: .milliseconds(500))
         }
-        let reasons = slots.compactMap { slot in slot.emptyReason.map { "slot \(slot.number) (\(slot.image)): \($0)" } }
+        // paddock offer off during startup empties slots too, but nothing failed.
+        let reasons = slots.compactMap { slot in
+            slot.emptyReason.flatMap { $0 == Self.notOffering ? nil : "slot \(slot.number) (\(slot.image)): \($0)" }
+        }
         if reasons.count == slots.count {
             server?.stop()
             throw PaddockError(reasons.joined(separator: "; "))
-        }
-        for slot in slots where slot.emptyReason != nil {
-            Task { await keepFilling(slot) }
         }
         while true {
             try await Task.sleep(for: .seconds(3600))
@@ -338,49 +387,24 @@ final class WarmPool {
         controlClient?.start()
     }
 
-    /// Boots and saves the slot's clone of its image, then fills the slot. A slot that can't start
-    /// is empty with the reason, and `run` keeps trying to fill it while the others serve on.
-    private func prepare(_ slot: Slot) async {
-        do {
-            print("Preparing slot \(slot.number) from '\(slot.image)': boot a clone once and save its state")
-            try await saveBootedClone(of: try home.bundle(named: slot.image), in: slot)
-            try await refill(slot)
-        } catch {
-            await discardCurrent(of: slot)
-            removeSaved(of: slot)
-            slot.emptyReason = error.localizedDescription
-            print("Slot \(slot.number) is empty: \(error.localizedDescription)")
-            if slots(of: slot.image).allSatisfy({ $0.emptyReason != nil }) {
-                answerWaiting(for: slot.image, with: "no slot of '\(slot.image)' could start: \(error.localizedDescription)")
-            }
-        }
-    }
-
     /// The slots as the control plane sees them.
     private func slotReports() -> [ControlLink.SlotReport] {
-        slots.map(\.report)
+        slots.map(report(of:))
+    }
+
+    /// What `slot` reports: a cold slot that has no room to restore now is held.
+    private func report(of slot: Slot) -> ControlLink.SlotReport {
+        var report = slot.report
+        if report.state == "cold" && roomToStart(slot.image) == nil {
+            report.state = "held"
+        }
+        return report
     }
 
     /// Free space on the paddock home's volume, where clones go.
     private func freeDisk() -> UInt64? {
         let values = try? home.root.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
         return values?.volumeAvailableCapacityForImportantUsage.map { UInt64(max(0, $0)) }
-    }
-
-    /// Warns when the slots' VMs together would leave this Mac little memory of its own.
-    private func warnAboutMemory() {
-        var wanted: UInt64 = 0
-        for slot in slots {
-            guard let config = try? home.bundle(named: slot.image).readConfig() else { return }
-            wanted += VMSizing.hostMemory(for: config.memorySize, linux: !config.isMac, desktop: config.hasScreen)
-        }
-        let total = ProcessInfo.processInfo.physicalMemory
-        // shortcut: 10 GB for macOS and its apps, from the Studio, whose pressure reached warn with two
-        // 8 GB VMs on 36 GB; tune once hosts run other workloads.
-        guard wanted + (10 << 30) > total else { return }
-        print("  warning: \(slots.count) VMs take about \(ByteFormat.memory(wanted)) of this Mac's "
-            + "\(ByteFormat.memory(total)), since a VM costs its Mac more than its own memory; use fewer slots or give "
-            + "\(images.count == 1 ? "'\(images[0])'" : "the images") less memory if the Mac slows down")
     }
 
     /// Boots a clone of `source` with the slot's fresh identity until its agent answers, then
@@ -521,11 +545,14 @@ final class WarmPool {
             // Acquires whose client gave up would otherwise wait here, each holding its
             // connection open, until a slot frees.
             waiting.removeAll { $0.responder.clientHungUp }
-            if request?.wait == false && !(waiting.allSatisfy { $0.image != image } && freeSlot(of: image) != nil) {
+            // A cold slot with room counts: the acquire then waits here while it restores.
+            let canStart = freeSlot(of: image) != nil || (coldSlot(of: image, at: .now) != nil && roomToStart(image) != nil)
+            if request?.wait == false && !(waiting.allSatisfy { $0.image != image } && canStart) {
                 return responder.finish(ServeResponse(error: "no warm VM is free on this Mac", busy: true).line)
             }
             waiting.append(Waiting(responder: responder, image: image, allow: allow, pool: request?.pool == true, lease: lease))
             handOut()
+            rebalance()
         case "release":
             release(request?.vm, responder)
         case "renew":
@@ -774,7 +801,7 @@ final class WarmPool {
         guard let (slot, _, current) = use(name, for: responder) else { return }
         responder.finish(ServeResponse(vm: current.name).line)
         print("Slot \(slot.number) released: '\(current.name)'; wiping it"
-            + (offering ? " and restoring a fresh clone" : ", and the slot stays empty while this Mac doesn't offer VMs"))
+            + (offering ? "" : ", and the slot stays empty while this Mac doesn't offer VMs"))
         replaceCurrent(of: slot)
     }
 
@@ -897,7 +924,7 @@ final class WarmPool {
             let why = "'\(current.name)' lapsed after \(DurationFormat.lease(slot.lease)) unused, and was wiped"
             lapses.append((current.name, why))
             if lapses.count > 100 { lapses.removeFirst() }
-            print("Slot \(slot.number): \(why)" + (offering ? "; restoring a fresh clone" : ""))
+            print("Slot \(slot.number): \(why)")
             if slot.heldByPool {
                 controlClient?.tellLapsed(current.name, why: why)
             }
@@ -948,49 +975,165 @@ final class WarmPool {
         return ip
     }
 
-    /// Throws the slot's current VM away, with everything its user did, and restores a fresh clone.
+    /// Throws the slot's current VM away, with everything its user did. The slot is cold after,
+    /// and `rebalance` restores a fresh clone if its image wants one warm and there's room.
     private func replaceCurrent(of slot: Slot) {
         slot.warmAddress = nil
         slot.assigned = false
         slot.heldByPool = false
+        slot.work = .stopping
         Task {
             await discardCurrent(of: slot)
-            await keepFilling(slot)
+            slot.work = nil
+            rebalance()
         }
     }
 
-    /// Fills the slot, booting and saving a clone first if it has no saved state. While that
-    /// fails, it tries again after a wait that doubles from 5 s up to 5 minutes, since most
-    /// failures pass, as a full disk, a Mac that slept or a slow boot do. An empty slot waits first.
-    private func keepFilling(_ slot: Slot) async {
-        var wait = Duration.seconds(5)
-        while true {
-            if slot.emptyReason != nil {
-                print("Slot \(slot.number) tries again in \(DurationFormat.short(wait))")
-                try? await Task.sleep(for: wait)
-                wait = min(wait * 2, .seconds(300))
-            }
-            guard !stopping else { return }
-            guard offering else {
+    /// Starts work on slots while this Mac has room, the most needed first:
+    /// 1. a VM for each acquire waiting with none on its way;
+    /// 2. a saved state for each slot without one;
+    /// 3. once every slot has tried to save, warm VMs up to each image's --warm, for the image
+    ///    with the fewest first, then in the order the images were given.
+    /// The first two stop warm VMs of other images that nobody holds, if that's what makes room.
+    /// Called whenever that may change: an acquire, a VM starting or stopping, a wait after a
+    /// failure ending.
+    private func rebalance() {
+        guard !stopping else { return }
+        guard offering else {
+            for slot in slots where slot.work == nil && slot.vm == nil && !slot.assigned {
                 slot.emptyReason = Self.notOffering
-                return
             }
+            return
+        }
+        let now = ContinuousClock.now
+        for image in images {
+            let wanted = waiting.filter { $0.image == image && !$0.responder.clientHungUp }.count
+            var coming = warmOrComing(image)
+            while coming < wanted, let slot = coldSlot(of: image, at: now), let stops = roomToStart(image) {
+                restore(slot, after: stops)
+                coming += 1
+            }
+        }
+        for slot in slots where slot.saved == nil && slot.work == nil && slot.vm == nil && ready(slot, at: now) {
+            if let stops = roomToStart(slot.image) {
+                save(slot, after: stops)
+            }
+        }
+        guard !slots.contains(where: { $0.saved == nil && $0.emptyReason == nil }) else { return }
+        while let image = images.filter({ image in
+                  warmOrComing(image) < (offered[image]?.warm ?? 0) && coldSlot(of: image, at: now) != nil
+                      && roomToStart(image)?.isEmpty == true
+              }).min(by: { warmOrComing($0) < warmOrComing($1) }),
+              let slot = coldSlot(of: image, at: now) {
+            restore(slot)
+        }
+    }
+
+    /// Warm VMs of `image` nobody holds, and VMs of it restoring.
+    private func warmOrComing(_ image: String) -> Int {
+        slots(of: image).filter { $0.work == .restoring || ($0.work == nil && !$0.assigned && $0.warmAddress != nil) }.count
+    }
+
+    /// A slot of `image` with its saved state and no VM, which nothing is working on.
+    private func coldSlot(of image: String, at now: ContinuousClock.Instant) -> Slot? {
+        slots.first { slot in
+            slot.image == image && slot.saved != nil && slot.current == nil && slot.vm == nil && slot.work == nil
+                && !slot.assigned && ready(slot, at: now)
+        }
+    }
+
+    /// Whether the slot may be tried: it hasn't failed, or its wait after failing is over.
+    private func ready(_ slot: Slot, at now: ContinuousClock.Instant) -> Bool {
+        guard let reason = slot.emptyReason else { return true }
+        return reason != Self.notOffering && (slot.nextTry.map { $0 <= now } ?? true)
+    }
+
+    /// The VMs that take this Mac's room: running, or starting.
+    private var runningVMs: [ServeRoom.VM] {
+        slots.compactMap { slot in
+            guard slot.work != nil || slot.vm != nil, let image = offered[slot.image] else { return nil }
+            return ServeRoom.VM(slot: slot.number, image: slot.image, cost: image.cost, isMac: image.isMac,
+                                idle: slot.work == nil && !slot.assigned && slot.warmAddress != nil)
+        }
+    }
+
+    /// The warm VMs nobody holds to stop for a VM of `image` to start: none if it fits now; nil
+    /// if it doesn't fit even then.
+    private func roomToStart(_ image: String) -> [Slot]? {
+        guard let offered = offered[image],
+              let numbers = room.room(for: image, cost: offered.cost, isMac: offered.isMac, among: runningVMs)
+        else { return nil }
+        return slots.filter { numbers.contains($0.number) }
+    }
+
+    /// Stops a warm VM nobody holds, to make room for another; its slot is cold after.
+    private func stopForRoom(_ slot: Slot) -> Task<Void, Never> {
+        print("Slot \(slot.number): stopping its warm VM of '\(slot.image)' to make room")
+        slot.warmAddress = nil
+        slot.work = .stopping
+        return Task {
+            await discardCurrent(of: slot)
+            slot.work = nil
+        }
+    }
+
+    /// Boots a clone of the slot's image and saves its state, once `stops` have stopped; the
+    /// slot is cold after.
+    private func save(_ slot: Slot, after stops: [Slot]) {
+        slot.work = .saving
+        let stopping = stops.map(stopForRoom)
+        Task {
+            for task in stopping { await task.value }
             do {
-                if slot.saved == nil {
-                    print("Slot \(slot.number): boot a clone of '\(slot.image)' and save its state")
-                    try await saveBootedClone(of: try home.bundle(named: slot.image), in: slot)
-                }
-                try await refill(slot)
-                return
+                print("Slot \(slot.number): boot a clone of '\(slot.image)' once and save its state")
+                try await saveBootedClone(of: try home.bundle(named: slot.image), in: slot)
+                slot.emptyReason = nil
+                slot.nextTry = nil
+                slot.retryWait = .seconds(5)
             } catch {
                 await discardCurrent(of: slot)
-                slot.emptyReason = error.localizedDescription
-                print("Slot \(slot.number) is empty: \(error.localizedDescription)")
-                // Waiting acquires wait on for another slot of their image, unless every one is empty.
-                if slots(of: slot.image).allSatisfy({ $0.emptyReason != nil }) {
-                    answerWaiting(for: slot.image, with: "slot \(slot.number) is empty: \(error.localizedDescription)")
-                }
+                failed(slot, error)
             }
+            slot.work = nil
+            rebalance()
+        }
+    }
+
+    /// Restores a fresh clone of the slot's saved state until it's warm, once `stops` have
+    /// stopped.
+    private func restore(_ slot: Slot, after stops: [Slot] = []) {
+        slot.work = .restoring
+        let stopping = stops.map(stopForRoom)
+        Task {
+            for task in stopping { await task.value }
+            do {
+                try await refill(slot)
+                slot.nextTry = nil
+                slot.retryWait = .seconds(5)
+            } catch {
+                await discardCurrent(of: slot)
+                failed(slot, error)
+            }
+            slot.work = nil
+            rebalance()
+        }
+    }
+
+    /// Leaves the slot empty with why, to be tried again after a wait that doubles from 5 s up to
+    /// 5 minutes, since most failures pass, as a full disk, a Mac that slept or a slow boot do.
+    private func failed(_ slot: Slot, _ error: any Error) {
+        let wait = slot.retryWait
+        slot.emptyReason = error.localizedDescription
+        slot.nextTry = .now + wait
+        slot.retryWait = min(wait * 2, .seconds(300))
+        print("Slot \(slot.number) is empty: \(error.localizedDescription); it tries again in \(DurationFormat.short(wait))")
+        Task { [weak self] in
+            try? await Task.sleep(for: wait)
+            self?.rebalance()
+        }
+        // Waiting acquires wait on for another slot of their image, unless every one is empty.
+        if slots(of: slot.image).allSatisfy({ $0.emptyReason != nil }) {
+            answerWaiting(for: slot.image, with: "slot \(slot.number) is empty: \(error.localizedDescription)")
         }
     }
 
@@ -1043,7 +1186,7 @@ final class WarmPool {
                 slot.assigned = false
                 slot.heldByPool = false
                 await discardCurrent(of: slot)
-                Task { await keepFilling(slot) }
+                rebalance()
             }
             // The link reports the slots within a second of a change, and the control plane
             // forgets the hand-outs of VMs a report no longer names.
@@ -1074,17 +1217,18 @@ final class WarmPool {
             print("Offering VMs again: filling the empty slots")
             for slot in slots where slot.emptyReason == Self.notOffering {
                 slot.emptyReason = nil
-                Task { await keepFilling(slot) }
             }
+            rebalance()
             return
         }
         print("Not offering VMs: no new hand-outs, and VMs in use run until they're released")
         answerWaiting(with: Self.notOffering)
-        // keepFilling leaves these empty while offering is off; a slot still filling sees it once
-        // it's done, and stops its VM then.
-        for slot in slots where slot.warmAddress != nil && !slot.assigned {
+        // rebalance leaves the slots empty while offering is off; a slot still restoring sees it
+        // once it's done, and stops its VM then.
+        for slot in slots where slot.warmAddress != nil && !slot.assigned && slot.work == nil {
             replaceCurrent(of: slot)
         }
+        rebalance()
     }
 
     /// Answers the acquires waiting for `image`, or with nil every one, with `error`.

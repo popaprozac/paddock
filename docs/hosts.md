@@ -120,7 +120,8 @@ can stay on: after a restart, the user's password at the FileVault screen logs t
 LaunchAgent starts `serve`.
 
 - **Memory:** the VMs share the Mac with its user's own work. Two 8 GB VMs take about 27 GB, so a
-  Mac someone works on often fits one slot, `--slots 1`, or smaller VMs.
+  Mac someone works on often fits one slot: `--slots 1`, a `--memory` below its default of all
+  but 8 GB, or smaller VMs.
 - **Screen lock:** while its user is away and the screen is locked, each refill boots a fresh
   clone rather than restoring one (see [What serve needs](#what-serve-needs)).
 - **Laptops:** closing the lid puts the Mac to sleep, VMs and all. `serve` only stops idle sleep,

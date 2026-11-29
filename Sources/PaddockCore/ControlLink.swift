@@ -152,7 +152,7 @@ public enum ControlLink {
     /// One of serve's slots, as the control plane sees it.
     public struct SlotReport: Codable, Equatable, Sendable {
         public var number: Int
-        public var state: String  // warm, assigned, preparing or empty
+        public var state: String  // warm, assigned, cold (restores on demand), held (cold, with no room now), preparing or empty
         public var vm: String?
         public var reason: String?
         public var age: Int?      // status: seconds the slot has been in this state
@@ -160,9 +160,10 @@ public enum ControlLink {
         public var holder: String? // through the control plane: the client its VM was handed out to
         public var image: String?  // the golden image the slot clones; nil from Macs before several images
 
-        public init(number: Int, emptyReason: String?, assigned: Bool, warm: Bool, vm: String?, image: String? = nil) {
+        public init(number: Int, emptyReason: String?, assigned: Bool, warm: Bool, cold: Bool = false, vm: String?,
+                    image: String? = nil) {
             self.number = number
-            state = emptyReason != nil ? "empty" : assigned ? "assigned" : warm ? "warm" : "preparing"
+            state = emptyReason != nil ? "empty" : assigned ? "assigned" : warm ? "warm" : cold ? "cold" : "preparing"
             self.vm = emptyReason == nil ? vm : nil
             reason = emptyReason
             self.image = image

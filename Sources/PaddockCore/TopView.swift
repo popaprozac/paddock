@@ -22,7 +22,7 @@ public struct MacStatus: Codable, Equatable, Sendable {
 public enum TopView {
     public static func lines(of macs: [MacStatus], from source: String, waiting: Int? = nil, width: Int) -> [String] {
         let slots = macs.filter(\.online).flatMap(\.slots)
-        var counts = ["warm", "assigned", "preparing", "empty"].compactMap { state -> String? in
+        var counts = ["warm", "assigned", "cold", "held", "preparing", "empty"].compactMap { state -> String? in
             let count = slots.filter { $0.state == state }.count
             return count == 0 ? nil : "\(count) \(state)"
         }

@@ -1,12 +1,14 @@
 # Limits
 
 - macOS allows at most two macOS VMs running at once on one host. Linux and Windows VMs don't
-  count toward that: `serve` keeps at most two slots of a macOS image, and any number of a Linux
-  or Windows image, as memory allows.
+  count toward that: `serve` gives a macOS image at most two slots and runs at most two macOS VMs
+  of all its images at once, and a Linux or Windows image can have any number, as memory allows.
 - A VM costs its Mac more memory than it's configured with: an 8 GB VM's process took 10.7
   to 13.6 GB once warm in testing, as `paddock top` shows. `serve` counts each VM at 1.7 times its
-  memory, measured only for 8 GB VMs, when it warns at startup, and warns again while it runs if
-  macOS's memory pressure rises. On a 36 GB Mac, two 8 GB slots brought pressure to warn.
+  memory, measured only for 8 GB VMs, against its memory budget (`serve --memory`, all but 8 GB of
+  the Mac's memory by default; the 8 GB is a guess from one Mac), and warns while it runs if
+  macOS's memory pressure rises. On a 36 GB Mac, two 8 GB slots brought pressure to warn, and
+  they fit the default budget.
 - A restored Linux VM costs its Mac all of its memory at once, plus a little: a 4 GB Debian 13
   VM took 4.2 GB as soon as it restored, and an Ubuntu 26.04 one 4.6 GB. A desktop costs more
   once it's used: after opening an app and reading its tree, Debian's Xfce took 4.5 GB and
@@ -14,6 +16,9 @@
   locked, took 0.45 GB idle, or 0.82 GB with Xfce, and keeps whatever it uses until it stops.
   `serve` counts a Linux VM at 1.15 times its memory, or 1.6 times with a desktop. It counts a
   Windows VM at 1.6 times too, which hasn't been measured on Windows.
+- Every slot keeps its saved state on disk while `serve` runs, cold or warm: about 0.2 GB for a
+  headless Linux VM, 0.3 GB with a desktop, and 2.7 GB for an 8 GB macOS VM in testing. `serve`
+  makes them at startup and deletes them when it stops, so a restart boots every slot once again.
 - A slot's saved state doesn't restore while the Mac's screen is locked, so `serve` boots fresh
   clones instead, which takes longer (see [What serve needs](hosts.md#what-serve-needs)).
 - Clones must be on the same APFS volume as their source. Cloning fails rather than copying.
