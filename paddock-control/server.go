@@ -51,7 +51,8 @@ type message struct {
 	Name      string    `json:"name,omitempty"`      // hello: the host's name for people
 	Version   string    `json:"version,omitempty"`   // hello: paddock's version on the host
 	MacOS     string    `json:"macos,omitempty"`     // hello: the host's macOS version
-	Image     string    `json:"image,omitempty"`     // hello: the golden image serve hands out clones of
+	Image     string    `json:"image,omitempty"`     // hello: the golden image serve hands out clones of, while it has one
+	Images    []string  `json:"images,omitempty"`    // hello: every golden image serve hands out clones of; none from a Mac before several
 	CPUs      int       `json:"cpus,omitempty"`      // hello: the host's cores
 	Memory    uint64    `json:"memory,omitempty"`    // hello: the host's memory, in bytes
 	DiskFree  uint64    `json:"diskFree,omitempty"`  // capacity: free space for VMs, in bytes
@@ -74,7 +75,8 @@ type message struct {
 // slot is one of serve's slots as its host reports it.
 type slot struct {
 	Number int      `json:"number"`
-	State  string   `json:"state"`            // warm, assigned, preparing or empty
+	State  string   `json:"state"`            // warm, assigned, cold (restores when asked), held (cold, no room), preparing or empty
+	Image  string   `json:"image,omitempty"`  // its golden image; none from a Mac before several, whose slots are all the hello's
 	VM     string   `json:"vm,omitempty"`     // the VM in it, if any
 	Reason string   `json:"reason,omitempty"` // empty: why
 	Age    int      `json:"age,omitempty"`    // usage: seconds the slot has been in this state
@@ -127,19 +129,19 @@ type server struct {
 	mu          sync.Mutex
 	links       map[string]*link // by host ID, for hosts online now
 	clientLinks map[string]map[*clientLink]bool
-	waiters     []*waiter      // acquires waiting for a warm slot, oldest first
-	reserved    map[string]int // by host: warm slots acquires on their way are counting on
-	pending     map[string]int // links not yet authenticated, by remote address
-	stopping    bool           // closeAll has run
-	refusals    []time.Time    // refusals recorded in the last refusalWindow
-	lapses      []lapse        // the last VMs their Macs wiped for going unused, oldest first
+	waiters     []*waiter           // acquires waiting for a warm slot, oldest first
+	reserved    map[reservation]int // slots acquires on their way are counting on
+	pending     map[string]int      // links not yet authenticated, by remote address
+	stopping    bool                // closeAll has run
+	refusals    []time.Time         // refusals recorded in the last refusalWindow
+	lapses      []lapse             // the last VMs their Macs wiped for going unused, oldest first
 
 	maxIdle time.Duration // the longest an acquire may let its VM go unused
 }
 
 func newServer(st *state, authority *authority, audit *auditLog) *server {
 	return &server{state: st, authority: authority, audit: audit, now: time.Now, silence: hostSilence, links: map[string]*link{},
-		clientLinks: map[string]map[*clientLink]bool{}, reserved: map[string]int{}, pending: map[string]int{}, maxIdle: defaultMaxIdle}
+		clientLinks: map[string]map[*clientLink]bool{}, reserved: map[reservation]int{}, pending: map[string]int{}, maxIdle: defaultMaxIdle}
 }
 
 func (s *server) routes() http.Handler {
@@ -509,6 +511,7 @@ type hostStatus struct {
 	Version   string    `json:"version,omitempty"`
 	MacOS     string    `json:"macos,omitempty"`
 	Image     string    `json:"image,omitempty"`
+	Images    []string  `json:"images,omitempty"`
 	CPUs      int       `json:"cpus,omitempty"`
 	Memory    uint64    `json:"memory,omitempty"`
 	DiskFree  uint64    `json:"diskFree,omitempty"`
@@ -527,7 +530,7 @@ func (s *server) status() []hostStatus {
 		if l != nil {
 			l.mu.Lock()
 			status.Online, status.Remote, status.Connected, status.LastSeen = true, l.remote, l.connected, l.lastSeen
-			status.Version, status.MacOS, status.Image = l.hello.Version, l.hello.MacOS, l.hello.Image
+			status.Version, status.MacOS, status.Image, status.Images = l.hello.Version, l.hello.MacOS, l.hello.Image, l.images()
 			status.CPUs, status.Memory, status.DiskFree, status.Usage = l.hello.CPUs, l.hello.Memory, l.diskFree, l.usage
 			// A copy: the link's slots change in place when the control plane hands one out.
 			status.Slots = append([]slot(nil), l.slots...)

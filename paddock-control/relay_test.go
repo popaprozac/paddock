@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -50,12 +51,20 @@ func serveLine(t *testing.T, name string) string {
 	return string(line)
 }
 
-// startFakeHost enrolls and links a host serving image with warm warm slots, and answers
-// acquire, exec, screenshot and release until the test ends.
+// startFakeHost enrolls and links a host serving image with warm warm slots, as a Mac before
+// several images says so, and answers acquire, exec, screenshot and release until the test ends.
 func (c *testControl) startFakeHost(t *testing.T, image string, warm int) *fakeHost {
 	t.Helper()
+	h := c.startFakeHostSaying(t, "mac-"+image, message{Type: "hello", Image: image})
+	h.report(warm)
+	return h
+}
+
+// startFakeHostSaying enrolls and links a host called name that says hello, before any slots.
+func (c *testControl) startFakeHostSaying(t *testing.T, name string, hello message) *fakeHost {
+	t.Helper()
 	key, publicKey := newHostKey(t)
-	_, enrolled := c.enroll(t, c.token(t), "mac-"+image, publicKey)
+	_, enrolled := c.enroll(t, c.token(t), name, publicKey)
 	conn, _, err := c.link(t, enrolled.Host, key)
 	if err != nil {
 		t.Fatal(err)
@@ -65,8 +74,7 @@ func (c *testControl) startFakeHost(t *testing.T, image string, warm int) *fakeH
 	t.Cleanup(func() { conn.CloseNow() })
 	busyLine, refusedLine, acquired := serveLine(t, "busy"), serveLine(t, "refused"), serveFields(t, "acquired")
 	ctx := context.Background()
-	wsjson.Write(ctx, conn, message{Type: "hello", Image: image})
-	h.report(warm)
+	wsjson.Write(ctx, conn, hello)
 	go func() {
 		for {
 			var m message
@@ -86,6 +94,10 @@ func (c *testControl) startFakeHost(t *testing.T, image string, warm int) *fakeH
 			}
 			switch request["op"] {
 			case "acquire":
+				image, _ := request["image"].(string)
+				if image == "" {
+					image = hello.Image
+				}
 				h.mu.Lock()
 				busy, hold := h.busy, h.hold
 				h.acquired++
@@ -189,6 +201,10 @@ func (h *fakeHost) report(warm int) {
 	if len(slots) == 0 {
 		slots = []slot{{Number: 1, State: "assigned"}}
 	}
+	h.reportSlots(slots)
+}
+
+func (h *fakeHost) reportSlots(slots []slot) {
 	wsjson.Write(context.Background(), h.conn, message{Type: "capacity", Slots: slots})
 }
 
@@ -822,12 +838,22 @@ func TestAVMHandedOutAlreadyIsntHandedOutAgain(t *testing.T) {
 // warm slot stays free.
 func TestAHandOutTheMacReportedAlreadyLeavesTheOtherSlotsWarm(t *testing.T) {
 	l := &link{slots: []slot{{Number: 1, VM: "x", State: "assigned"}, {Number: 2, VM: "y", State: "warm"}}}
-	l.markAssigned("x")
+	l.markAssigned("x", "")
 	if l.slots[1].State != "warm" {
 		t.Fatalf("slots %+v", l.slots)
 	}
-	l.markAssigned("y")
+	l.markAssigned("y", "")
 	if l.slots[1].State != "assigned" {
+		t.Fatalf("slots %+v", l.slots)
+	}
+}
+
+// A VM the host's last report doesn't name marks a warm slot of its own image handed out, not
+// another image's.
+func TestAHandOutTheReportDoesntNameMarksASlotOfItsImage(t *testing.T) {
+	l := &link{slots: []slot{{Number: 1, State: "warm", Image: "pa"}, {Number: 2, State: "warm", Image: "pb"}}}
+	l.markAssigned("pb-new", "pb")
+	if l.slots[0].State != "warm" || l.slots[1].State != "assigned" {
 		t.Fatalf("slots %+v", l.slots)
 	}
 }
@@ -969,5 +995,76 @@ func TestAVMItsMacWipedForGoingUnusedSaysSoToItsHolder(t *testing.T) {
 	}
 	if got := ask(t, otherConn, message{ID: "4", Op: "exec", Serve: exec}); !strings.Contains(got[0].Error, "isn't a VM you acquired") {
 		t.Fatalf("another client hears %+v", got)
+	}
+}
+
+// readAnswers reads a client link until each of ids has its last answer, and returns those.
+func readAnswers(t *testing.T, conn *websocket.Conn, ids ...string) map[string]message {
+	t.Helper()
+	ctx, cancel := contextWithTimeout()
+	defer cancel()
+	last := map[string]message{}
+	for len(last) < len(ids) {
+		var m message
+		if err := wsjson.Read(ctx, conn, &m); err != nil {
+			t.Fatalf("waiting for %v: %v; so far %+v", ids, err, last)
+		}
+		if m.Done && slices.Contains(ids, m.ID) {
+			last[m.ID] = m
+		}
+	}
+	return last
+}
+
+// A Mac serving several images takes acquires for each, with each slot counted for its own image
+// and the image sent on; one image's acquire on its way doesn't hold up another's. An older Mac
+// beside it, whose hello names one image and whose slots name none, takes that image's acquires.
+func TestAMacOfSeveralImagesTakesAcquiresForEach(t *testing.T) {
+	c := newTestControl(t)
+	older := c.startFakeHost(t, "golden", 1)
+	both := c.startFakeHostSaying(t, "mac-both", message{Type: "hello", Images: []string{"pa", "pb"}})
+	both.reportSlots([]slot{{Number: 1, State: "warm", Image: "pa"}, {Number: 2, State: "warm", Image: "pb"}})
+	c.waitFor(t, "both Macs online with their images", func(list []hostStatus) bool {
+		seen := map[string]bool{}
+		for _, h := range list {
+			if h.Online && len(h.Slots) > 0 {
+				seen[strings.Join(h.Images, ",")+":"+h.Slots[0].Image] = true
+			}
+		}
+		return seen["golden:"] && seen["pa,pb:pa"]
+	})
+	_, conn := c.newClient(t)
+	if got := ask(t, conn, message{ID: "1", Op: "acquire"}); !strings.Contains(got[0].Error, "golden, pa, pb") {
+		t.Fatalf("no image with three in the pool: %+v", got)
+	}
+
+	hold := make(chan struct{})
+	both.mu.Lock()
+	both.hold = hold
+	both.mu.Unlock()
+	ctx, cancel := contextWithTimeout()
+	defer cancel()
+	wsjson.Write(ctx, conn, message{Type: "request", ID: "2", Op: "acquire", Image: "pa"})
+	eventually(t, "the Mac to get pa's acquire", func() bool { return both.sawRequest("acquire") })
+	wsjson.Write(ctx, conn, message{Type: "request", ID: "3", Op: "acquire", Image: "pb"})
+	eventually(t, "the Mac to get pb's acquire while pa's is on its way", func() bool {
+		return strings.Contains(strings.Join(both.all(), "\n"), `"image":"pb"`)
+	})
+	close(hold)
+	got := readAnswers(t, conn, "2", "3")
+	if !strings.Contains(got["2"].Line, `"vm":"pa-slot1-abc"`) || !strings.Contains(got["3"].Line, `"vm":"pb-slot1-abc2"`) {
+		t.Fatalf("acquires answered %+v", got)
+	}
+	for _, vm := range []string{"pa-slot1-abc", "pb-slot1-abc2"} {
+		if h := c.srv.state.handout(vm); h == nil || h.Host != both.id {
+			t.Fatalf("hand-out of %s: %+v", vm, h)
+		}
+	}
+
+	if got := ask(t, conn, message{ID: "4", Op: "acquire", Image: "golden"}); !strings.Contains(got[len(got)-1].Line, "golden-slot1-abc") {
+		t.Fatalf("acquire --image golden: %+v", got)
+	}
+	if h := c.srv.state.handout("golden-slot1-abc"); h == nil || h.Host != older.id {
+		t.Fatalf("hand-out %+v, want it on the older Mac", h)
 	}
 }

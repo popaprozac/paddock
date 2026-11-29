@@ -84,11 +84,12 @@ struct Hosts: AsyncParsableCommand {
         }
         let when = DateFormatter()
         when.dateFormat = "MMM d HH:mm"
-        let rows = [["NAME", "ID", "STATUS", "IMAGE", "SLOTS", "MACOS", "PADDOCK"]] + hosts.map { host in
+        let rows = [["NAME", "ID", "STATUS", "IMAGES", "SLOTS", "MACOS", "PADDOCK"]] + hosts.map { host in
             var status = host.online ? "online since \(host.connected.map(when.string(from:)) ?? "?")"
                 : host.lastSeen.map { "offline since \(when.string(from: $0))" } ?? (host.stale == true ? "never linked" : "offline")
             if host.stale == true { status += " (stale)" }
-            return [host.name, host.id, status, host.image ?? "-", Pool.slotSummary(host.slots ?? []), host.macos ?? "-",
+            let images = host.images?.joined(separator: ",") ?? host.image ?? "-"
+            return [host.name, host.id, status, images, Pool.slotSummary(host.slots ?? []), host.macos ?? "-",
                     host.version ?? "-"]
         }
         let widths = (0..<rows[0].count).map { column in rows.map { $0[column].count }.max() ?? 0 }

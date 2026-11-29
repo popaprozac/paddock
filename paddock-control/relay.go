@@ -42,9 +42,32 @@ type waiter struct {
 	assigned chan string // the host it was given, once there is one
 }
 
-// warmFree is how many warm slots a host has that no acquire on its way is counting on; the
-// caller holds s.mu.
-func (s *server) warmFree(host string, l *link) int {
+// reservation is a host's slots of one image that acquires on their way are counting on.
+type reservation struct{ host, image string }
+
+// images is every golden image the host serves; a Mac before several names only one. The caller
+// holds l.mu.
+func (l *link) images() []string {
+	if len(l.hello.Images) > 0 {
+		return l.hello.Images
+	}
+	if l.hello.Image != "" {
+		return []string{l.hello.Image}
+	}
+	return nil
+}
+
+// imageOf is a slot's golden image; the caller holds l.mu.
+func (l *link) imageOf(s slot) string {
+	if s.Image != "" {
+		return s.Image
+	}
+	return l.hello.Image
+}
+
+// warmFree is how many warm slots of image a host has that no acquire on its way is counting on;
+// the caller holds s.mu.
+func (s *server) warmFree(host string, l *link, image string) int {
 	l.mu.Lock()
 	if l.busy {
 		l.mu.Unlock()
@@ -52,26 +75,20 @@ func (s *server) warmFree(host string, l *link) int {
 	}
 	warm := 0
 	for _, slot := range l.slots {
-		if slot.State == "warm" {
+		if slot.State == "warm" && l.imageOf(slot) == image {
 			warm++
 		}
 	}
 	l.mu.Unlock()
-	return warm - s.reserved[host]
+	return warm - s.reserved[reservation{host, image}]
 }
 
-// placeLocked picks the online host serving image with the most free warm slots, if any has one;
-// the caller holds s.mu.
+// placeLocked picks the online host with the most free warm slots of image, if any has one; the
+// caller holds s.mu.
 func (s *server) placeLocked(image string) (string, bool) {
 	best, bestFree := "", 0
 	for host, l := range s.links {
-		l.mu.Lock()
-		serves := l.hello.Image == image
-		l.mu.Unlock()
-		if !serves {
-			continue
-		}
-		if free := s.warmFree(host, l); free > bestFree || (free == bestFree && free > 0 && host < best) {
+		if free := s.warmFree(host, l, image); free > bestFree || (free == bestFree && free > 0 && host < best) {
 			best, bestFree = host, free
 		}
 	}
@@ -85,7 +102,7 @@ func (s *server) dispatchLocked() {
 	kept := s.waiters[:0]
 	for _, w := range s.waiters {
 		if host, ok := s.placeLocked(w.image); ok {
-			s.reserved[host]++
+			s.reserved[reservation{host, w.image}]++
 			w.assigned <- host
 			continue
 		}
@@ -107,8 +124,8 @@ func (s *server) onlineImages() []string {
 	seen := map[string]bool{}
 	for _, l := range s.links {
 		l.mu.Lock()
-		if l.hello.Image != "" {
-			seen[l.hello.Image] = true
+		for _, image := range l.images() {
+			seen[image] = true
 		}
 		l.mu.Unlock()
 	}
@@ -176,18 +193,21 @@ func (s *server) waitForSlot(ctx context.Context, image string, front bool, note
 		// Given a slot just as it gave up: hand the reservation back.
 		select {
 		case host := <-w.assigned:
-			s.unreserve(host)
+			s.unreserve(host, image)
 		default:
 		}
 		return "", ctx.Err()
 	}
 }
 
-func (s *server) unreserve(host string) {
+func (s *server) unreserve(host, image string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.reserved[host] > 0 {
-		s.reserved[host]--
+	key := reservation{host, image}
+	if s.reserved[key] > 1 {
+		s.reserved[key]--
+	} else {
+		delete(s.reserved, key)
 	}
 	s.dispatchLocked()
 }
@@ -262,6 +282,7 @@ func (s *server) relayAcquire(ctx context.Context, client string, l *clientLink,
 		fail(err)
 		return
 	}
+	forward["image"] = image // a Mac before several images ignores it
 	note := func(note string) {
 		_ = l.write(ctx, message{Type: "response", ID: request.ID, Note: note})
 	}
@@ -271,7 +292,7 @@ func (s *server) relayAcquire(ctx context.Context, client string, l *clientLink,
 		if host, err = s.waitForSlot(ctx, image, busy, note); err != nil {
 			return // the client went away
 		}
-		if got, busy, err = s.acquireOn(ctx, host, forward); err != nil {
+		if got, busy, err = s.acquireOn(ctx, host, image, forward); err != nil {
 			fail(err)
 			return
 		}
@@ -297,11 +318,11 @@ func (s *server) relayAcquire(ctx context.Context, client string, l *clientLink,
 	}
 }
 
-// acquireOn asks host's serve for a warm VM, with a slot reserved for it. Busy means the host had
-// none free after all: its last report is up to a second old, and a person at that Mac may have
-// taken the slot. The host is then offered no acquire until it reports again.
-func (s *server) acquireOn(ctx context.Context, host string, forward serveRequest) (serveRequest, bool, error) {
-	defer s.unreserve(host)
+// acquireOn asks host's serve for a warm VM of image, with a slot reserved for it. Busy means the
+// host had none free after all: its last report is up to a second old, and a person at that Mac
+// may have taken the slot. The host is then offered no acquire until it reports again.
+func (s *server) acquireOn(ctx context.Context, host, image string, forward serveRequest) (serveRequest, bool, error) {
+	defer s.unreserve(host, image)
 	answers, cancel, err := s.forward(ctx, host, forward.line())
 	if err != nil {
 		return nil, false, err
@@ -324,7 +345,7 @@ func (s *server) acquireOn(ctx context.Context, host string, forward serveReques
 		}
 		if vm := got.str("vm"); vm != "" {
 			// Until the host's next report says so, the slot it handed out isn't free.
-			s.markHost(host, func(l *link) { l.markAssigned(vm) })
+			s.markHost(host, func(l *link) { l.markAssigned(vm, image) })
 			return got, false, nil
 		}
 	}
@@ -344,10 +365,10 @@ func (s *server) markHost(host string, change func(*link)) {
 	l.mu.Unlock()
 }
 
-// markAssigned marks the slot that held vm, or failing that the first warm one, as handed out;
-// the caller holds l.mu. A report sent after the hand-out names vm's slot assigned already, and
-// another warm slot is still free.
-func (l *link) markAssigned(vm string) {
+// markAssigned marks the slot that held vm, or failing that the first warm slot of image, as
+// handed out; the caller holds l.mu. A report sent after the hand-out names vm's slot assigned
+// already, and another warm slot is still free.
+func (l *link) markAssigned(vm, image string) {
 	first := -1
 	for i, slot := range l.slots {
 		if slot.VM == vm {
@@ -356,7 +377,7 @@ func (l *link) markAssigned(vm string) {
 			}
 			return
 		}
-		if first < 0 && slot.State == "warm" {
+		if first < 0 && slot.State == "warm" && l.imageOf(slot) == image {
 			first = i
 		}
 	}

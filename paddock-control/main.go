@@ -274,7 +274,7 @@ func hosts(args []string) error {
 		return nil
 	}
 	table := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(table, "NAME\tID\tSTATUS\tIMAGE\tSLOTS\tMACOS\tPADDOCK")
+	fmt.Fprintln(table, "NAME\tID\tSTATUS\tIMAGES\tSLOTS\tMACOS\tPADDOCK")
 	staleCount := 0
 	for _, host := range list {
 		status := "never linked"
@@ -288,7 +288,7 @@ func hosts(args []string) error {
 			status += " (stale)"
 			staleCount++
 		}
-		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", host.Name, host.ID, status, dash(host.Image),
+		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", host.Name, host.ID, status, dash(strings.Join(host.Images, ",")),
 			slotSummary(host.Slots), dash(host.MacOS), dash(host.Version))
 	}
 	if err := table.Flush(); err != nil {
