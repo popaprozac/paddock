@@ -119,6 +119,7 @@ public enum ControlLink {
         public var usage: MacUsage? // usage: what the Mac uses now, every 2 s; slots then carry their usage
         public var waiting: Int?    // response to hosts: acquires waiting for a warm VM
         public var vm: String?      // lapsed: the VM this Mac wiped, with why in error
+        public var images: [String]? // hello: every golden image serve hands out clones of
 
         public init(type: String, nonce: Data? = nil, host: String? = nil, signature: Data? = nil, name: String? = nil,
                     version: String? = nil, macos: String? = nil, image: String? = nil, cpus: Int? = nil,
@@ -157,12 +158,14 @@ public enum ControlLink {
         public var age: Int?      // status: seconds the slot has been in this state
         public var usage: VMUsage? // status: what its VM costs this Mac, while one runs
         public var holder: String? // through the control plane: the client its VM was handed out to
+        public var image: String?  // the golden image the slot clones; nil from Macs before several images
 
-        public init(number: Int, emptyReason: String?, assigned: Bool, warm: Bool, vm: String?) {
+        public init(number: Int, emptyReason: String?, assigned: Bool, warm: Bool, vm: String?, image: String? = nil) {
             self.number = number
             state = emptyReason != nil ? "empty" : assigned ? "assigned" : warm ? "warm" : "preparing"
             self.vm = emptyReason == nil ? vm : nil
             reason = emptyReason
+            self.image = image
         }
     }
 

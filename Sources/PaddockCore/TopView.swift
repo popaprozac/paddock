@@ -32,7 +32,7 @@ public enum TopView {
         let summary = (["paddock top", source, macs.count == 1 ? "1 Mac" : "\(macs.count) Macs"] + counts)
             .joined(separator: " · ")
         let macRows = [["MAC", "CPU", "MEMORY", "PRESSURE", "DISK FREE", "THERMAL"]] + macs.map(row)
-        var slotRows = [["MAC", "SLOT", "STATE", "VM", "HELD BY", "FOR", "CPU", "MEMORY"]]
+        var slotRows = [["MAC", "SLOT", "IMAGE", "STATE", "VM", "HELD BY", "FOR", "CPU", "MEMORY"]]
         for mac in macs where mac.online {
             slotRows += mac.slots.map { row($0, on: mac) }
         }
@@ -52,7 +52,8 @@ public enum TopView {
         let vm: String = slot.vm ?? slot.reason ?? "-"
         let since: String = slot.age.map(age) ?? "-"
         let memory: String = slot.usage.map { ByteFormat.memory($0.memory) } ?? "-"
-        return [mac.name, String(slot.number), slot.state, vm, slot.holder ?? "-", since, percent(slot.usage?.cpu), memory]
+        return [mac.name, String(slot.number), slot.image ?? mac.image ?? "-", slot.state, vm, slot.holder ?? "-", since,
+                percent(slot.usage?.cpu), memory]
     }
 
     static func percent(_ value: Double?) -> String {

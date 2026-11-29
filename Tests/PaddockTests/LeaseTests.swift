@@ -6,7 +6,7 @@ import Testing
 /// A VM handed out lapses only once nothing used it for its whole lease.
 @MainActor @Suite struct LeaseTests {
     @Test func lapsesOnlyOnceUnusedForItsLease() throws {
-        let slot = Slot(number: 1, source: "golden")
+        let slot = Slot(number: 1, image: "golden")
         let (acquire, _) = try ResponderPipe.make()
         slot.startLease(60, with: acquire)
         acquire.finish()
@@ -24,7 +24,7 @@ import Testing
     }
 
     @Test func aDroppedRequestStopsCountingAsUse() throws {
-        let slot = Slot(number: 1, source: "golden")
+        let slot = Slot(number: 1, image: "golden")
         slot.assigned = true
         do {
             let (dropped, _) = try ResponderPipe.make()

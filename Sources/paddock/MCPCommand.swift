@@ -354,14 +354,14 @@ actor AgentSession {
     static let tools: [Tool] = [
         Tool(name: "acquire", description: """
             Take a fresh VM: macOS, Linux or Windows. Call this first; a session holds one VM at a \
-            time. In a pool that serves several golden images, image picks one. With a paddock \
+            time. When serve or the pool serves several golden images, image picks one. With a paddock \
             serve on its userspace network, the VM reaches only the host names in allow, and \
             nothing without it. A VM no tool uses for an hour goes back, and later calls for it \
             fail saying so; acquire again then.
             """,
              inputSchema: schema([
                  "image": ["type": "string",
-                           "description": "In a pool of several images, the golden image to clone, such as golden or ubuntu-desktop."],
+                           "description": "When serve or the pool serves several images, the golden image to clone, such as golden or ubuntu-desktop."],
                  "allow": ["type": "array", "items": ["type": "string"],
                            "description": "Host names the VM may reach, such as github.com or *.example.com."],
              ])),

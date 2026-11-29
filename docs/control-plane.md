@@ -47,7 +47,9 @@ a laptop can use the LAN name at home and the MagicDNS name away.
 
 Logged in, `acquire` picks the online Mac serving the image with the most free warm slots; with
 none free, it waits its turn, first come first served, and says so. `--image` names the golden
-image when the pool serves more than one. `exec`, `task`, `cp`, `screenshot`, `axtree`, the input
+image when the pool serves more than one. The control plane places VMs only on Macs whose `serve`
+has one image: a Mac serving several still reports its slots, but takes no acquires from the pool.
+`exec`, `task`, `cp`, `screenshot`, `axtree`, the input
 commands, `view`, `renew`, `release` and `paddock mcp` then reach that VM through the control plane,
 whichever Mac it runs on. Screenshots and task bundles travel in pieces of 256 KB; a bundle can be
 up to 1 GB. If a client leaves before its bundle is all up, or sends more than 1 GB, the control
