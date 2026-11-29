@@ -36,7 +36,7 @@ type lapse struct {
 // fill a Mac's disk.
 const maxTransfer = 1 << 30
 
-// waiter is an acquire waiting for a warm slot of its image, first come, first served.
+// waiter is an acquire waiting for a free slot of its image, first come, first served.
 type waiter struct {
 	image    string
 	assigned chan string // the host it was given, once there is one
@@ -65,34 +65,46 @@ func (l *link) imageOf(s slot) string {
 	return l.hello.Image
 }
 
-// warmFree is how many warm slots of image a host has that no acquire on its way is counting on;
-// the caller holds s.mu.
-func (s *server) warmFree(host string, l *link, image string) int {
+// free is how many warm and cold slots of image a host has that no acquire on its way is counting
+// on; the caller holds s.mu. Acquires count on warm slots first, as serve hands those out first. A
+// cold slot restores when an acquire asks; a held one has no room to, so it isn't free.
+func (s *server) free(host string, l *link, image string) (warm, cold int) {
 	l.mu.Lock()
 	if l.busy {
 		l.mu.Unlock()
-		return 0
+		return 0, 0
 	}
-	warm := 0
 	for _, slot := range l.slots {
-		if slot.State == "warm" && l.imageOf(slot) == image {
+		if l.imageOf(slot) != image {
+			continue
+		}
+		switch slot.State {
+		case "warm":
 			warm++
+		case "cold":
+			cold++
 		}
 	}
 	l.mu.Unlock()
-	return warm - s.reserved[reservation{host, image}]
+	reserved := s.reserved[reservation{host, image}]
+	fromWarm := min(reserved, warm)
+	return warm - fromWarm, max(cold-(reserved-fromWarm), 0)
 }
 
-// placeLocked picks the online host with the most free warm slots of image, if any has one; the
-// caller holds s.mu.
+// placeLocked picks the online host with the most free warm slots of image, or with none, the
+// most free cold ones, if any has one; the caller holds s.mu.
 func (s *server) placeLocked(image string) (string, bool) {
-	best, bestFree := "", 0
+	best, bestWarm, bestCold := "", 0, 0
 	for host, l := range s.links {
-		if free := s.warmFree(host, l, image); free > bestFree || (free == bestFree && free > 0 && host < best) {
-			best, bestFree = host, free
+		warm, cold := s.free(host, l, image)
+		if warm+cold == 0 {
+			continue
+		}
+		if best == "" || warm > bestWarm || warm == bestWarm && (cold > bestCold || cold == bestCold && host < best) {
+			best, bestWarm, bestCold = host, warm, cold
 		}
 	}
-	return best, bestFree > 0
+	return best, best != ""
 }
 
 // dispatchLocked gives warm slots to waiting acquires in the order they came; the caller holds
@@ -157,7 +169,7 @@ func (s *server) chooseImage(asked string) (string, error) {
 	return "", fmt.Errorf("no online Mac in the pool serves '%s'; it serves %s", asked, strings.Join(images, ", "))
 }
 
-// waitForSlot returns a host with a warm slot of image reserved for this acquire, waiting its
+// waitForSlot returns a host with a slot of image reserved for this acquire, waiting its
 // turn behind earlier ones, or ahead of them all when it's back after a busy host; note tells the
 // client it's waiting.
 func (s *server) waitForSlot(ctx context.Context, image string, front bool, note func(string)) (string, error) {
@@ -177,7 +189,7 @@ func (s *server) waitForSlot(ctx context.Context, image string, front bool, note
 		return host, nil
 	default:
 	}
-	note(fmt.Sprintf("no warm VM of '%s' is free; waiting, %d ahead", image, ahead))
+	note(fmt.Sprintf("no VM of '%s' is free; waiting, %d ahead", image, ahead))
 	select {
 	case host := <-w.assigned:
 		return host, nil
@@ -253,8 +265,8 @@ func sendFailed(vm string, err error) error {
 	return fmt.Errorf("the Mac running '%s' isn't reachable: %v", vm, err)
 }
 
-// relayAcquire places an acquire on a host with a warm slot of the image, waiting its turn if
-// none is free, and records the VM as the client's.
+// relayAcquire places an acquire on a host with a free slot of the image, warm or cold, waiting
+// its turn if none is, and records the VM as the client's.
 func (s *server) relayAcquire(ctx context.Context, client string, l *clientLink, request message) {
 	fail := func(err error) {
 		_ = l.write(ctx, message{Type: "response", ID: request.ID, Error: err.Error(), Done: true})
@@ -318,9 +330,10 @@ func (s *server) relayAcquire(ctx context.Context, client string, l *clientLink,
 	}
 }
 
-// acquireOn asks host's serve for a warm VM of image, with a slot reserved for it. Busy means the
-// host had none free after all: its last report is up to a second old, and a person at that Mac
-// may have taken the slot. The host is then offered no acquire until it reports again.
+// acquireOn asks host's serve for a VM of image, with a slot reserved for it. Busy means the host
+// had none free after all: its last report is up to a second old, a person at that Mac may have
+// taken the slot, or a cold slot may have lost its room. The host is then offered no acquire until
+// it reports again.
 func (s *server) acquireOn(ctx context.Context, host, image string, forward serveRequest) (serveRequest, bool, error) {
 	defer s.unreserve(host, image)
 	answers, cancel, err := s.forward(ctx, host, forward.line())
@@ -365,11 +378,12 @@ func (s *server) markHost(host string, change func(*link)) {
 	l.mu.Unlock()
 }
 
-// markAssigned marks the slot that held vm, or failing that the first warm slot of image, as
-// handed out; the caller holds l.mu. A report sent after the hand-out names vm's slot assigned
-// already, and another warm slot is still free.
+// markAssigned marks the slot that held vm as handed out, or failing that the first cold slot of
+// image, as one restored for the acquire reports no VM, then its first warm one; the caller holds
+// l.mu. A report sent after the hand-out names vm's slot assigned already, and another slot is
+// still free.
 func (l *link) markAssigned(vm, image string) {
-	first := -1
+	cold, warm := -1, -1
 	for i, slot := range l.slots {
 		if slot.VM == vm {
 			if slot.State == "warm" {
@@ -377,12 +391,21 @@ func (l *link) markAssigned(vm, image string) {
 			}
 			return
 		}
-		if first < 0 && slot.State == "warm" && l.imageOf(slot) == image {
-			first = i
+		if l.imageOf(slot) != image {
+			continue
+		}
+		if cold < 0 && slot.State == "cold" {
+			cold = i
+		}
+		if warm < 0 && slot.State == "warm" {
+			warm = i
 		}
 	}
-	if first >= 0 {
-		l.slots[first].State = "assigned"
+	if cold < 0 {
+		cold = warm
+	}
+	if cold >= 0 {
+		l.slots[cold].State = "assigned"
 	}
 }
 

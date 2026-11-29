@@ -129,7 +129,7 @@ type server struct {
 	mu          sync.Mutex
 	links       map[string]*link // by host ID, for hosts online now
 	clientLinks map[string]map[*clientLink]bool
-	waiters     []*waiter           // acquires waiting for a warm slot, oldest first
+	waiters     []*waiter           // acquires waiting for a free slot, oldest first
 	reserved    map[reservation]int // slots acquires on their way are counting on
 	pending     map[string]int      // links not yet authenticated, by remote address
 	stopping    bool                // closeAll has run

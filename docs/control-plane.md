@@ -45,8 +45,10 @@ a laptop can use the LAN name at home and the MagicDNS name away.
 
 ## How acquire picks a Mac
 
-Logged in, `acquire` picks the online Mac with the most free warm VMs of the image; with none
-free, it waits its turn, first come first served, and says so. `--image` names the golden image
+Logged in, `acquire` picks the online Mac with the most free warm VMs of the image. With none,
+it picks the Mac with the most cold slots of it, and that Mac restores one for the acquire (see
+`serve`'s `--warm`); a held slot, with no room to restore, never counts. With nothing free, the
+acquire waits its turn, first come first served, and says so. `--image` names the golden image
 when the pool serves more than one. A Mac can serve several, and each of its slots counts for its
 own image. Update the control plane before the Macs: one from before several images per Mac places
 nothing on a Mac serving several, though it still lists its slots, while a newer control plane

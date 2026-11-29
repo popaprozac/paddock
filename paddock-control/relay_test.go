@@ -28,6 +28,7 @@ type fakeHost struct {
 	busy      bool          // answers acquires as a Mac with no warm VM free does
 	hold      chan struct{} // if set, acquires are answered once it's closed
 	cancelled []string      // the tasks the control plane told it to drop, by request ID
+	tag       string        // ends the names of the VMs it hands out, "abc" unless a test sets it
 }
 
 // serveFields is the line called name in testdata/serve-lines.json, which paddock's Swift tests
@@ -70,7 +71,7 @@ func (c *testControl) startFakeHostSaying(t *testing.T, name string, hello messa
 		t.Fatal(err)
 	}
 	conn.SetReadLimit(1 << 20) // serve's, in ControlClient.swift
-	h := &fakeHost{id: enrolled.Host, conn: conn}
+	h := &fakeHost{id: enrolled.Host, conn: conn, tag: "abc"}
 	t.Cleanup(func() { conn.CloseNow() })
 	busyLine, refusedLine, acquired := serveLine(t, "busy"), serveLine(t, "refused"), serveFields(t, "acquired")
 	ctx := context.Background()
@@ -101,7 +102,7 @@ func (c *testControl) startFakeHostSaying(t *testing.T, name string, hello messa
 				h.mu.Lock()
 				busy, hold := h.busy, h.hold
 				h.acquired++
-				vm := image + "-slot1-abc"
+				vm := image + "-slot1-" + h.tag
 				if h.acquired > 1 {
 					vm += strconv.Itoa(h.acquired)
 				}
@@ -1066,5 +1067,83 @@ func TestAMacOfSeveralImagesTakesAcquiresForEach(t *testing.T) {
 	}
 	if h := c.srv.state.handout("golden-slot1-abc"); h == nil || h.Host != older.id {
 		t.Fatalf("hand-out %+v, want it on the older Mac", h)
+	}
+}
+
+// A cold slot restores when an acquire asks, so the pool takes a warm VM first, even from a Mac
+// with fewer free slots, then cold ones, and never a held slot, which has no room to restore.
+func TestColdSlotsServeOnceNoWarmOneIsFree(t *testing.T) {
+	c := newTestControl(t)
+	ubuntu := message{Type: "hello", Image: "ubuntu", Images: []string{"ubuntu"}}
+	warm := c.startFakeHostSaying(t, "mac-warm", ubuntu)
+	warm.reportSlots([]slot{{Number: 1, State: "warm", Image: "ubuntu", VM: "ubuntu-slot1-abc"}})
+	cold := c.startFakeHostSaying(t, "mac-cold", ubuntu)
+	cold.mu.Lock()
+	cold.tag = "def"
+	cold.mu.Unlock()
+	coldSlots := []slot{{Number: 1, State: "cold", Image: "ubuntu"}, {Number: 2, State: "cold", Image: "ubuntu"}, {Number: 3, State: "held", Image: "ubuntu"}}
+	cold.reportSlots(coldSlots)
+	c.waitFor(t, "both Macs reporting", func(list []hostStatus) bool {
+		reporting := 0
+		for _, h := range list {
+			if h.Online && len(h.Slots) > 0 {
+				reporting++
+			}
+		}
+		return reporting == 2
+	})
+	_, conn := c.newClient(t)
+	for i, want := range []struct{ vm, host string }{
+		{"ubuntu-slot1-abc", warm.id}, {"ubuntu-slot1-def", cold.id}, {"ubuntu-slot1-def2", cold.id},
+	} {
+		got := ask(t, conn, message{ID: strconv.Itoa(i), Op: "acquire"})
+		if !strings.Contains(got[len(got)-1].Line, `"vm":"`+want.vm+`"`) {
+			t.Fatalf("acquire %d answered %+v, want %s", i, got, want.vm)
+		}
+		if h := c.srv.state.handout(want.vm); h == nil || h.Host != want.host {
+			t.Fatalf("hand-out of %s: %+v", want.vm, h)
+		}
+	}
+
+	ctx, cancel := contextWithTimeout()
+	defer cancel()
+	wsjson.Write(ctx, conn, message{Type: "request", ID: "held", Op: "acquire"})
+	var note message
+	if err := wsjson.Read(ctx, conn, &note); err != nil || !strings.Contains(note.Note, "no VM of 'ubuntu' is free") {
+		t.Fatalf("with only a held slot left: %+v, %v", note, err)
+	}
+	coldSlots[0].State, coldSlots[1].State, coldSlots[2].State = "assigned", "assigned", "cold"
+	cold.reportSlots(coldSlots)
+	if got := readAnswers(t, conn, "held"); !strings.Contains(got["held"].Line, `"vm":"ubuntu-slot1-def3"`) {
+		t.Fatalf("once the held slot went cold: %+v", got)
+	}
+}
+
+// Acquires on their way count on a host's warm slots of their image first, then its cold ones.
+func TestReservationsCountOnWarmSlotsOfTheirImageFirst(t *testing.T) {
+	s := &server{reserved: map[reservation]int{{"h", "pa"}: 2}}
+	l := &link{slots: []slot{
+		{Number: 1, State: "warm", Image: "pa"}, {Number: 2, State: "cold", Image: "pa"},
+		{Number: 3, State: "cold", Image: "pa"}, {Number: 4, State: "warm", Image: "pb"},
+		{Number: 5, State: "held", Image: "pa"},
+	}}
+	if warm, cold := s.free("h", l, "pa"); warm != 0 || cold != 1 {
+		t.Fatalf("pa: %d warm, %d cold free", warm, cold)
+	}
+	if warm, cold := s.free("h", l, "pb"); warm != 1 || cold != 0 {
+		t.Fatalf("pb: %d warm, %d cold free", warm, cold)
+	}
+}
+
+// A VM restored from a cold slot isn't in the host's last report, so its image's cold slot is
+// marked handed out, not another image's or a warm one.
+func TestAHandOutFromAColdSlotMarksItsImagesColdSlot(t *testing.T) {
+	l := &link{slots: []slot{
+		{Number: 1, State: "cold", Image: "pa"}, {Number: 2, State: "warm", Image: "pb", VM: "pb-2"},
+		{Number: 3, State: "cold", Image: "pb"},
+	}}
+	l.markAssigned("pb-3", "pb")
+	if l.slots[0].State != "cold" || l.slots[1].State != "warm" || l.slots[2].State != "assigned" {
+		t.Fatalf("slots %+v", l.slots)
 	}
 }
