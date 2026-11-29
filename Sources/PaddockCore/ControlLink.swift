@@ -183,6 +183,7 @@ public enum ControlLink {
         public var version: String?
         public var macos: String?
         public var image: String?
+        public var images: [String]?  // every image it serves; nil from control planes before several
         public var cpus: Int?
         public var memory: UInt64?
         public var diskFree: UInt64?
