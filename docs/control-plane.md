@@ -25,7 +25,7 @@ paddock acquire                             # a warm VM from any Mac in the pool
 | --- | --- |
 | `paddock-control run [-listen addr] [-name name] [-max-idle 24h] [-state folder]` | Runs the control plane on HTTPS, port 7443 on every address by default, and prints the URLs hosts can use. `-listen` picks one address and port; `-name` adds a name or address the machine is reached by that it can't find itself, such as a MagicDNS name or a load balancer's, and repeats. `-max-idle` is the longest an acquire's `--idle` may ask for, 24h by default, as a Go duration such as `8h` or `90m`; an acquire asking for more is refused, and one asking for nothing gets `serve`'s hour, or `-max-idle` if that's shorter. |
 | `paddock-control join-token [-ttl 1h]` | Makes a token one Mac can join with, for an hour by default and 24 hours at most, and prints the `serve` command to run on that Mac. |
-| `paddock-control hosts [-json]` | Lists every Mac that joined: online or not, its image, its slots (warm, assigned, preparing or empty), macOS and paddock versions; with `-json`, also its address, cores, memory and free disk, what it and each VM use now, and the client holding each VM. It marks a Mac stale when it's offline and never linked, or hasn't linked for over 7 days, as a re-provisioned or retired Mac leaves behind, and prints the `remove-host` command; it removes nothing itself. |
+| `paddock-control hosts [-json]` | Lists every Mac that joined: online or not, its image, its slots (warm, assigned, cold, held, preparing or empty), macOS and paddock versions; with `-json`, also its address, cores, memory and free disk, what it and each VM use now, and the client holding each VM. It marks a Mac stale when it's offline and never linked, or hasn't linked for over 7 days, as a re-provisioned or retired Mac leaves behind, and prints the `remove-host` command; it removes nothing itself. |
 | `paddock-control remove-host <ID or name>` | Removes a Mac: its link closes at once, the VMs it handed out are no longer anyone's, and it can't link again unless it joins with a new token. |
 | `paddock-control login-token [-ttl 1h]` | Makes a token one person's CLI or one agent can log in with, for an hour by default and 24 hours at most, and prints the `paddock login` command to run. |
 | `paddock-control clients [-json]` | Lists every CLI or agent that logged in: its open links, when it was last seen and when it logged in. It marks a client stale when it has no links and never linked, as after a login that failed, or hasn't linked for over 7 days, and prints the `remove-client` command; it removes nothing itself. |
@@ -47,7 +47,9 @@ a laptop can use the LAN name at home and the MagicDNS name away.
 
 Logged in, `acquire` picks the online Mac serving the image with the most free warm slots; with
 none free, it waits its turn, first come first served, and says so. `--image` names the golden
-image when the pool serves more than one. `exec`, `task`, `cp`, `screenshot`, `axtree`, the input
+image when the pool serves more than one. The control plane places VMs only on Macs whose `serve`
+has one image: a Mac serving several still reports its slots, but takes no acquires from the pool.
+`exec`, `task`, `cp`, `screenshot`, `axtree`, the input
 commands, `view`, `renew`, `release` and `paddock mcp` then reach that VM through the control plane,
 whichever Mac it runs on. Screenshots and task bundles travel in pieces of 256 KB; a bundle can be
 up to 1 GB. If a client leaves before its bundle is all up, or sends more than 1 GB, the control

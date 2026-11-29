@@ -22,6 +22,7 @@ struct ServeRequest: Codable {
     var offering: Bool?  // offer: whether this Mac hands out VMs
     var pool: Bool?    // acquire: set by this Mac's link to the control plane, so leave knows the pool's VMs
     var idle: Int?     // acquire: seconds the VM may go unused before it lapses; an hour if nil
+    var image: String?  // acquire: the golden image to clone, when serve has more than one
 }
 
 /// One piece of input for a VM, sent with the "input" request. Coordinates are the guest's screen
@@ -95,6 +96,8 @@ enum ServeClient {
         if let identity = try PoolRoute.identity(local: local) {
             return try PoolRoute.stream(request, image: image, as: identity, onResponse: onResponse)
         }
+        var request = request
+        request.image = request.image ?? image
         let line = String(decoding: try JSONEncoder().encode(request), as: UTF8.self)
         try LineClient.stream(line, to: PaddockHome.fromEnvironment().socketURL.path) { answer in
             guard let response = try? JSONDecoder().decode(ServeResponse.self, from: Data(answer.utf8)) else {
@@ -115,8 +118,9 @@ struct Acquire: ParsableCommand {
             Prints the VM's name and address, or with --json serve's whole answer, for scripts. \
             Hand it back with 'paddock release <vm>'. With \
             'serve --userspace', the VM reaches only the names given with --allow, and nothing \
-            without it. Logged in to a control plane, it takes a warm VM from any Mac in the pool \
-            serving the image, waiting its turn if none is free; --local takes this Mac's. A VM \
+            without it. --image picks the golden image when serve has more than one. Logged in \
+            to a control plane, it takes a warm VM from any Mac in the pool serving the image, \
+            waiting its turn if none is free; --local takes this Mac's. A VM \
             nobody uses for an hour, or --idle, goes back: any request for it counts as use, and a \
             command still running keeps it; 'paddock renew' counts too.
             """)
@@ -124,7 +128,7 @@ struct Acquire: ParsableCommand {
     @Option(help: "Names the VM may reach, comma-separated, as host.example or *.example (any name under example). Needs 'serve --userspace'.")
     var allow: String?
 
-    @Option(help: "In the pool: the golden image the VM is a clone of, when the pool serves more than one.")
+    @Option(help: "The golden image the VM is a clone of, when serve or the pool serves more than one.")
     var image: String?
 
     @Option(help: "How long the VM may go unused before it goes back, such as 90s, 30m, 4h or 2d. Default 1h.")

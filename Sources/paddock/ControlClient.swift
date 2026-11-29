@@ -82,7 +82,7 @@ enum ControlEnrollment {
 @MainActor
 final class ControlClient {
     private let identity: ControlIdentity
-    private let image: String
+    private let images: [String]
     private let slots: @MainActor () -> [ControlLink.SlotReport]
     private let diskFree: @MainActor () -> UInt64?
     private let status: @MainActor () -> MacStatus?
@@ -96,11 +96,11 @@ final class ControlClient {
 
     /// `onRequest` is serve's own handler: requests from the control plane run through it, with
     /// the same checks as one from this Mac, once `ControlLink.checkRemote` takes them.
-    init(identity: ControlIdentity, image: String, slots: @escaping @MainActor () -> [ControlLink.SlotReport],
+    init(identity: ControlIdentity, images: [String], slots: @escaping @MainActor () -> [ControlLink.SlotReport],
          diskFree: @escaping @MainActor () -> UInt64?, status: @escaping @MainActor () -> MacStatus?,
          onRequest: @escaping @MainActor (String, Responder) -> Void) {
         self.identity = identity
-        self.image = image
+        self.images = images
         self.slots = slots
         self.diskFree = diskFree
         self.status = status
@@ -219,10 +219,14 @@ final class ControlClient {
         guard welcome.type == "welcome" else { throw PaddockError("the control plane didn't accept the link") }
         linked()
         let version = ProcessInfo.processInfo.operatingSystemVersion
-        try await send(ControlLink.Message(
+        // image, as before several: a control plane that reads only it places nothing on a Mac of several.
+        var hello = ControlLink.Message(
             type: "hello", name: Self.computerName, version: Paddock.configuration.version,
-            macos: "\(version.majorVersion).\(version.minorVersion).\(version.patchVersion)", image: image,
-            cpus: ProcessInfo.processInfo.activeProcessorCount, memory: ProcessInfo.processInfo.physicalMemory), on: socket)
+            macos: "\(version.majorVersion).\(version.minorVersion).\(version.patchVersion)",
+            image: images.count == 1 ? images[0] : nil,
+            cpus: ProcessInfo.processInfo.activeProcessorCount, memory: ProcessInfo.processInfo.physicalMemory)
+        hello.images = images
+        try await send(hello, on: socket)
         try await withThrowingTaskGroup(of: Void.self) { group in
             // Reading takes the control plane's requests and sees the link close.
             group.addTask {
