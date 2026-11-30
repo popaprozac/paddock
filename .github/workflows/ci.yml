@@ -15,6 +15,17 @@ jobs:
     runs-on: xcode-27
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false  # the next step's header is git's only one: two make GitHub refuse
+      # SwiftPM clones its dependencies from GitHub, and GitHub sometimes refuses anonymous clones
+      # ("could not read Username"), so they carry this job's read-only token, as checkout's do.
+      - name: Clone from GitHub with the job's token
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          basic=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          echo "::add-mask::$basic"
+          git config --global http.https://github.com/.extraheader "AUTHORIZATION: basic $basic"
       - run: swift --version
       - run: swift build
       - run: swift test
