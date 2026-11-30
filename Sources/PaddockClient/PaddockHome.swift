@@ -39,12 +39,6 @@ public struct PaddockHome: Sendable {
     public var linuxCacheDirectory: URL {
         root.appendingPathComponent("cache/linux", isDirectory: true)
     }
-
-    /// The bundle for a VM name. The bundle may not exist yet.
-    public func bundle(named name: String) throws -> VMBundle {
-        try BundleName.validate(name)
-        return VMBundle(url: vmsDirectory.appendingPathComponent(name, isDirectory: true))
-    }
 }
 
 /// VM names become directory names, so keep them to a safe character set.
