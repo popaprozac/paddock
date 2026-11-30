@@ -31,7 +31,9 @@ jobs:
         with:
           go-version-file: paddock-control/go.mod
           cache-dependency-path: paddock-control/go.sum
-      - run: cd paddock-control && go build -o "$RUNNER_TEMP/paddock-control" .
+      # No VCS stamp: a test binary needs none, and in client-linux's container git refuses the
+      # checkout, which belongs to the runner's user, so stamping fails.
+      - run: cd paddock-control && go build -buildvcs=false -o "$RUNNER_TEMP/paddock-control" .
       - run: swift --version
       - run: swift build
       - run: PADDOCK_CONTROL="$RUNNER_TEMP/paddock-control" swift test
@@ -56,7 +58,7 @@ jobs:
         with:
           go-version-file: paddock-control/go.mod
           cache-dependency-path: paddock-control/go.sum
-      - run: cd paddock-control && go build -o "$RUNNER_TEMP/paddock-control" .
+      - run: cd paddock-control && go build -buildvcs=false -o "$RUNNER_TEMP/paddock-control" .  # as in the swift job
       - run: swift --version
       - run: swift build
       - run: PADDOCK_CONTROL="$RUNNER_TEMP/paddock-control" swift test
