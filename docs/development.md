@@ -24,11 +24,26 @@ unsigned binary. Pass `debug` for a debug build. Run the tests with `swift test`
 The executables share two Swift libraries. `PaddockClient` holds what crosses the wire and the
 client's side of the pool link: serve's requests and answers, the control plane's messages,
 tokens and saved identities, enrolling, and the link itself. It builds off Apple too, for the
-Linux and Windows client, with swift-crypto there in place of CryptoKit; the link and enrolling
-still need Apple's Security framework, so they build on macOS only for now. `PaddockCore` holds
+Linux and Windows client, with swift-crypto there in place of CryptoKit. The link trusts only
+the pool's CA, which each OS does its own way, so `ControlTransport` has one implementation per
+OS behind `LinkSocket`: URLSession with `PinnedTrust` on macOS, SwiftNIO on Linux, where
+URLSession can't trust a private CA; Windows has none yet. Off macOS the package declares only
+`PaddockClient` and its tests, so `swift build` and `swift test` there build those alone.
+`PaddockCore` holds
 the rest: the VMs, serve's machinery, and how the CLI and the menu bar app reach serve
 (`ServeClient`, and `StatusWatcher` for what `top` and the app show). It re-exports
 `PaddockClient`. Keep code that a client needs, and that runs anywhere, in `PaddockClient`.
+
+`PoolLinkTests` log in to a real control plane, and run when `PADDOCK_CONTROL` names a
+`paddock-control` binary: they start it on 127.0.0.1 in a folder in `/tmp`, log in with a login
+token, ask for the hosts, and check the refusals, of a token that pins another CA (before its
+secret goes out), of another control plane's certificate and, off macOS, of a certificate that
+doesn't list the address. Without it they're skipped.
+
+```bash
+(cd paddock-control && go build -o /tmp/paddock-control .)
+PADDOCK_CONTROL=/tmp/paddock-control swift test
+```
 
 The script makes `Paddock.app`, the menu bar app, beside the binary too: the `paddock-app`
 executable with an Info.plist (bundle ID `io.github.popaprozac.paddock`, the version that
@@ -65,10 +80,12 @@ with `go test ./...` there, and `GOOS=windows go vet ./...` checks the Windows-o
 `.github/workflows/ci.yml` runs on every pull request and every push to `main`:
 
 - `swift build` and `swift test` on GitHub's `xcode-27` runner, since paddock uses macOS 27's
-  SDK. SwiftPM clones the dependencies from GitHub with the job's read-only token, since GitHub
-  sometimes refuses anonymous clones.
-- `swift build --target PaddockClient` on Linux, in Swift's 6.4.3 container on GitHub's
-  `ubuntu-24.04-arm` runner, so `PaddockClient` keeps building off Apple.
+  SDK, with `PADDOCK_CONTROL` set to a `paddock-control` the job builds. SwiftPM clones the
+  dependencies from GitHub with the job's read-only token, since GitHub sometimes refuses
+  anonymous clones.
+- The same on Linux, in Swift's 6.4.3 container on GitHub's `ubuntu-24.04-arm` runner, which
+  builds and tests `PaddockClient` alone, on SwiftNIO; SwiftPM warns there that Yams, which only
+  macOS's targets use, isn't used.
 - `go vet ./...` and `go test ./...` in each Go module on `macos-latest`, then
   `GOOS=linux go build ./...` in `paddock-control`, `GOOS=linux go vet ./...` in
   `paddock-guestd-linux` and `GOOS=windows go vet ./...` in `paddock-guestd-windows`.

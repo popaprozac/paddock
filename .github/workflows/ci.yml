@@ -26,12 +26,19 @@ jobs:
           basic=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
           echo "::add-mask::$basic"
           git config --global http.https://github.com/.extraheader "AUTHORIZATION: basic $basic"
+      # PoolLinkTests log in to a real control plane, which the test starts from this binary.
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: paddock-control/go.mod
+          cache-dependency-path: paddock-control/go.sum
+      - run: cd paddock-control && go build -o "$RUNNER_TEMP/paddock-control" .
       - run: swift --version
       - run: swift build
-      - run: swift test
+      - run: PADDOCK_CONTROL="$RUNNER_TEMP/paddock-control" swift test
 
   client-linux:
-    # PaddockClient builds off Apple too, for the Linux and Windows client: this keeps it so.
+    # PaddockClient builds and talks to a control plane off Apple too, on SwiftNIO there: the
+    # package declares only it and its tests off macOS, so these build and test those alone.
     runs-on: ubuntu-24.04-arm
     container: swift:6.4.3-resolute
     steps:
@@ -45,8 +52,14 @@ jobs:
           basic=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
           echo "::add-mask::$basic"
           git config --global http.https://github.com/.extraheader "AUTHORIZATION: basic $basic"
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: paddock-control/go.mod
+          cache-dependency-path: paddock-control/go.sum
+      - run: cd paddock-control && go build -o "$RUNNER_TEMP/paddock-control" .
       - run: swift --version
-      - run: swift build --target PaddockClient
+      - run: swift build
+      - run: PADDOCK_CONTROL="$RUNNER_TEMP/paddock-control" swift test
 
   go:
     runs-on: macos-latest
