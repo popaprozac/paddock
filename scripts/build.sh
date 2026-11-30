@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Build paddock and ad-hoc sign it with the virtualization entitlement, and stage the guest
-# agent's and session helper's files in a 'guest' folder next to it.
+# Build paddock and ad-hoc sign it with the virtualization entitlement, make Paddock.app, the
+# menu bar app, beside it, and stage the guest agent's and session helper's files in a 'guest'
+# folder there.
 # Usage: scripts/build.sh [debug|release]   (default: release)
 # Prints the path of the signed binary on success.
 set -euo pipefail
@@ -29,6 +30,34 @@ if ! codesign -d --entitlements - "$bin" 2>/dev/null | grep -q com.apple.securit
   echo "error: entitlement missing from $bin" >&2
   exit 1
 fi
+
+# Paddock.app, the menu bar app, from paddock-app: a bundle so macOS treats it as an app, and only
+# in the menu bar (LSUIElement). It runs no VMs, so it's signed ad hoc with no entitlements.
+app="$(dirname "$bin")/Paddock.app"
+rm -rf "$app"
+mkdir -p "$app/Contents/MacOS"
+cp "$(dirname "$bin")/paddock-app" "$app/Contents/MacOS/Paddock"
+version="$("$bin" --version)"
+cat > "$app/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>io.github.popaprozac.paddock</string>
+  <key>CFBundleName</key><string>Paddock</string>
+  <key>CFBundleExecutable</key><string>Paddock</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>$version</string>
+  <key>CFBundleVersion</key><string>$version</string>
+  <key>LSMinimumSystemVersion</key><string>14.0</string>
+  <key>LSUIElement</key><true/>
+</dict>
+</plist>
+PLIST
+plutil -lint "$app/Contents/Info.plist" >&2
+codesign --force --sign - "$app" >&2
+codesign --verify --strict "$app"
+echo "menu bar app: $app" >&2
 
 # paddock-net, each VM's userspace network stack, is Go and sits next to paddock.
 if ! command -v go >/dev/null; then

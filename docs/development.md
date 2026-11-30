@@ -26,8 +26,17 @@ client's side of the pool link: serve's requests and answers, the control plane'
 tokens and saved identities, enrolling, and the link itself. It builds off Apple too, for the
 Linux and Windows client, with swift-crypto there in place of CryptoKit; the link and enrolling
 still need Apple's Security framework, so they build on macOS only for now. `PaddockCore` holds
-the rest, the VMs and serve's machinery, and re-exports `PaddockClient`. Keep code that a client
-needs, and that runs anywhere, in `PaddockClient`.
+the rest: the VMs, serve's machinery, and how the CLI and the menu bar app reach serve
+(`ServeClient`, and `StatusWatcher` for what `top` and the app show). It re-exports
+`PaddockClient`. Keep code that a client needs, and that runs anywhere, in `PaddockClient`.
+
+The script makes `Paddock.app`, the menu bar app, beside the binary too: the `paddock-app`
+executable with an Info.plist (bundle ID `io.github.popaprozac.paddock`, the version that
+`paddock --version` prints, menu bar only), signed ad hoc with no entitlements, since it runs
+no VMs. Open it with `open`; `PADDOCK_HOME` picks the paddock home, as for paddock. It shows
+this Mac's serve and, when this Mac is logged in to a control plane, the pool, read every 2 s
+while its menu is open and not at all while it's closed. With `PADDOCK_APP_SNAPSHOT=<png>` it
+reads once, draws the menu into that PNG and exits, to check it without clicking the menu bar.
 
 The script also builds `paddock-net` next to the binary: each VM's userspace network stack,
 when `bench` or `serve` runs with `--userspace` (see [The userspace network](network.md)).
