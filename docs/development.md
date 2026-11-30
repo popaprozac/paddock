@@ -58,6 +58,8 @@ with `go test ./...` there, and `GOOS=windows go vet ./...` checks the Windows-o
 - `swift build` and `swift test` on GitHub's `xcode-27` runner, since paddock uses macOS 27's
   SDK. SwiftPM clones the dependencies from GitHub with the job's read-only token, since GitHub
   sometimes refuses anonymous clones.
+- `swift build --target PaddockClient` on Linux, in Swift's 6.4.3 container on GitHub's
+  `ubuntu-24.04-arm` runner, so `PaddockClient` keeps building off Apple.
 - `go vet ./...` and `go test ./...` in each Go module on `macos-latest`, then
   `GOOS=linux go build ./...` in `paddock-control`, `GOOS=linux go vet ./...` in
   `paddock-guestd-linux` and `GOOS=windows go vet ./...` in `paddock-guestd-windows`.
