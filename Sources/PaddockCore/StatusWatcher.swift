@@ -17,6 +17,12 @@ public final class StatusWatcher {
         return "the pool at \(pool.url.host() ?? pool.url.absoluteString)\(port)"
     }
 
+    /// Lets the pool link go; the next fetch opens a new one.
+    public func close() {
+        connection?.close()
+        connection = nil
+    }
+
     public func fetch() async throws -> (macs: [MacStatus], waiting: Int?) {
         guard let pool else { return ([try await Self.local()], nil) }
         do {

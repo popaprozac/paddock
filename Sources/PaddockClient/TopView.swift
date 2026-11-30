@@ -18,6 +18,38 @@ public struct MacStatus: Codable, Equatable, Sendable {
     }
 }
 
+/// One image's slots on a Mac, counted by state, as the menu bar app shows them.
+public struct ImageSlots: Equatable, Sendable {
+    public var image: String
+    public var warm = 0, assigned = 0, cold = 0, held = 0, preparing = 0, empty = 0
+
+    public init(image: String) {
+        self.image = image
+    }
+}
+
+extension MacStatus {
+    /// Its slots by image, in the order the images first appear. A slot from a Mac before several
+    /// images names none: it counts for the Mac's one image.
+    public var imageSlots: [ImageSlots] {
+        var counts: [ImageSlots] = []
+        for slot in slots {
+            let image = slot.image ?? self.image ?? "-"
+            if !counts.contains(where: { $0.image == image }) { counts.append(ImageSlots(image: image)) }
+            let index = counts.firstIndex { $0.image == image }!
+            switch slot.state {
+            case "warm": counts[index].warm += 1
+            case "assigned": counts[index].assigned += 1
+            case "cold": counts[index].cold += 1
+            case "held": counts[index].held += 1
+            case "preparing": counts[index].preparing += 1
+            default: counts[index].empty += 1
+            }
+        }
+        return counts
+    }
+}
+
 /// `paddock top`'s screen, as lines: a summary, then a row per Mac, then a row per slot.
 public enum TopView {
     public static func lines(of macs: [MacStatus], from source: String, waiting: Int? = nil, width: Int) -> [String] {
@@ -66,7 +98,7 @@ public enum TopView {
     }
 
     /// "8s", "4m 12s" or "2h 05m".
-    static func age(_ seconds: Int) -> String {
+    public static func age(_ seconds: Int) -> String {
         switch seconds {
         case ..<60: "\(seconds)s"
         case ..<3600: "\(seconds / 60)m \(seconds % 60)s"

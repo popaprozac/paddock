@@ -1,0 +1,243 @@
+import AppKit
+import PaddockCore
+import SwiftUI
+
+/// The menu bar popover: this Mac's serve, then the pool. Read-only.
+struct MenuView: View {
+    let model: MenuModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            header
+            Divider()
+            thisMac
+            Divider()
+            pool
+            Divider()
+            Button("Quit Paddock") { NSApplication.shared.terminate(nil) }
+                .keyboardShortcut("q")
+        }
+        .padding(14)
+        .frame(width: 340, alignment: .leading)
+        .background(WindowKeyObserver(opened: model.start, closed: model.stop))
+    }
+
+    private var header: some View {
+        HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Paddock").font(.headline)
+                Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Text(poolBadge)
+                .font(.caption.weight(.semibold))
+                .padding(.horizontal, 8)
+                .padding(.vertical, 2)
+                .background(.quaternary, in: Capsule())
+        }
+    }
+
+    private var subtitle: String {
+        guard model.serving, case let .ready(mac) = model.thisMac else { return "Not serving VMs" }
+        let images = mac.imageSlots.map(\.image)
+        return images.isEmpty ? mac.name : "\(mac.name) · serving \(images.joined(separator: ", "))"
+    }
+
+    private var poolBadge: String {
+        switch model.pool {
+        case nil: "No pool"
+        case let .ready(pool): pool.macs.count == 1 ? "1 Mac" : "\(pool.macs.count) Macs"
+        case .loading: "Pool"
+        case .failed: "Pool unreachable"
+        }
+    }
+
+    @ViewBuilder private var thisMac: some View {
+        Section(title: "This Mac") {
+            if !model.serving {
+                Text("paddock serve isn't running on this Mac.").foregroundStyle(.secondary)
+                Text("paddock serve <image>").font(.caption.monospaced()).textSelection(.enabled)
+            } else {
+                switch model.thisMac {
+                case .loading:
+                    Text("Reading…").foregroundStyle(.secondary)
+                case let .failed(message):
+                    Text(Self.sentence(message)).foregroundStyle(.secondary)
+                case let .ready(mac):
+                    ForEach(mac.imageSlots, id: \.image) { image in
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(image.image).fontWeight(.semibold)
+                            Spacer()
+                            Text(Self.summary(image)).font(.callout).foregroundStyle(.secondary)
+                        }
+                    }
+                    ForEach(mac.slots, id: \.number) { slot in
+                        SlotRow(slot: slot, image: slot.image ?? mac.image ?? "-")
+                    }
+                    if let usage = mac.usage {
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text("Memory").foregroundStyle(.secondary)
+                                Spacer()
+                                Text("\(ByteFormat.memory(usage.memoryUsed)) of \(ByteFormat.memory(usage.memoryTotal)) · \(usage.pressure)")
+                            }
+                            .font(.callout)
+                            ProgressView(value: Double(usage.memoryUsed), total: Double(max(usage.memoryTotal, 1)))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var pool: some View {
+        Section(title: "Pool") {
+            switch model.pool {
+            case nil:
+                Text("Not logged in to a pool.").foregroundStyle(.secondary)
+                Text("paddock login <url> --token <token>").font(.caption.monospaced()).textSelection(.enabled)
+            case .loading:
+                Text("Reading…").foregroundStyle(.secondary)
+            case let .failed(message):
+                Text(Self.sentence(message)).foregroundStyle(.secondary)
+            case let .ready(pool):
+                Text(Self.sentence(pool.source)).font(.caption).foregroundStyle(.secondary)
+                if pool.macs.isEmpty {
+                    Text("No Macs have joined yet.").foregroundStyle(.secondary)
+                }
+                ForEach(pool.macs, id: \.name) { mac in
+                    HStack(alignment: .firstTextBaseline) {
+                        Circle().fill(mac.online ? Color.green : Color.gray).frame(width: 7, height: 7)
+                        Text(mac.name)
+                        Spacer()
+                        Text(mac.online ? Self.slots(mac) : "offline").font(.callout).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+    }
+
+    /// The CLI's words, which start lowercase, as a sentence on their own.
+    static func sentence(_ text: String) -> String {
+        text.prefix(1).uppercased() + text.dropFirst()
+    }
+
+    /// "2 ready · 1 in use · 1 cold", leaving out the states no slot is in.
+    static func summary(_ image: ImageSlots) -> String {
+        let parts = [(image.warm, "ready"), (image.assigned, "in use"), (image.cold, "cold"), (image.held, "held"),
+                     (image.preparing, "starting"), (image.empty, "empty")]
+        return parts.filter { $0.0 > 0 }.map { "\($0.0) \($0.1)" }.joined(separator: " · ")
+    }
+
+    /// A pool Mac's images and how many of their VMs are ready.
+    static func slots(_ mac: MacStatus) -> String {
+        let images = mac.imageSlots
+        guard !images.isEmpty else { return "no slots" }
+        let ready = images.map(\.warm).reduce(0, +), total = mac.slots.count
+        return "\(images.map(\.image).joined(separator: ", ")) · \(ready) of \(total) ready"
+    }
+}
+
+private struct Section<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            content
+        }
+    }
+}
+
+/// One slot: its state, its VM or why it's empty, who holds it and for how long.
+private struct SlotRow: View {
+    let slot: ControlLink.SlotReport
+    let image: String
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Circle().fill(color).frame(width: 7, height: 7)
+            Text("Slot \(slot.number)")
+            Text(state).foregroundStyle(.secondary)
+            Spacer()
+            Text(detail).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+        }
+        .font(.callout)
+        .help(help)
+    }
+
+    private var state: String {
+        ["warm": "ready", "assigned": "in use", "preparing": "starting"][slot.state] ?? slot.state
+    }
+
+    private var detail: String {
+        let what = slot.state == "empty" ? slot.reason ?? "" : slot.vm ?? image
+        let since = slot.age.map { " · \(TopView.age($0))" } ?? ""
+        return what + (slot.state == "assigned" ? since : "")
+    }
+
+    private var help: String {
+        switch slot.state {
+        case "cold": "Saved, with room to restore it when someone asks"
+        case "held": "Saved, but there's no room to restore it now"
+        case "assigned": slot.holder.map { "In use by \($0)" } ?? "In use on this Mac"
+        default: image
+        }
+    }
+
+    private var color: Color {
+        switch slot.state {
+        case "warm": .green
+        case "assigned": .blue
+        case "held": .orange
+        case "preparing": .yellow
+        case "empty": .red
+        default: .gray
+        }
+    }
+}
+
+/// Tells the model when the menu opens and closes: its window becomes key when shown and resigns
+/// when dismissed.
+private struct WindowKeyObserver: NSViewRepresentable {
+    let opened: @MainActor () -> Void
+    let closed: @MainActor () -> Void
+
+    func makeNSView(context: Context) -> ObservingView {
+        ObservingView(opened: opened, closed: closed)
+    }
+
+    func updateNSView(_ view: ObservingView, context: Context) {}
+
+    final class ObservingView: NSView {
+        private let opened: @MainActor () -> Void
+        private let closed: @MainActor () -> Void
+        private var observers: [NSObjectProtocol] = []
+
+        init(opened: @escaping @MainActor () -> Void, closed: @escaping @MainActor () -> Void) {
+            self.opened = opened
+            self.closed = closed
+            super.init(frame: .zero)
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            observers.forEach(NotificationCenter.default.removeObserver)
+            observers = []
+            guard let window else { return }
+            let center = NotificationCenter.default
+            observers = [
+                center.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) { [opened] _ in
+                    MainActor.assumeIsolated { opened() }
+                },
+                center.addObserver(forName: NSWindow.didResignKeyNotification, object: window, queue: .main) { [closed] _ in
+                    MainActor.assumeIsolated { closed() }
+                },
+            ]
+            if window.isKeyWindow { opened() }
+        }
+    }
+}

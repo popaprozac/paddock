@@ -59,6 +59,26 @@
             "target": "paddock-session",
             "configuration": "release",
             "preLaunchTask": "swift: Build Release paddock-session"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:paddock}",
+            "name": "Debug paddock-app",
+            "target": "paddock-app",
+            "configuration": "debug",
+            "preLaunchTask": "swift: Build Debug paddock-app"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:paddock}",
+            "name": "Release paddock-app",
+            "target": "paddock-app",
+            "configuration": "release",
+            "preLaunchTask": "swift: Build Release paddock-app"
         }
     ]
 }
