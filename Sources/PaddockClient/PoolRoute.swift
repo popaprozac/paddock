@@ -1,4 +1,3 @@
-#if canImport(Security)
 import Foundation
 
 /// serve's requests through the pool: the control plane picks the Mac and passes the request to
@@ -138,4 +137,3 @@ public actor SharedLink {
         return try await opening.value
     }
 }
-#endif
