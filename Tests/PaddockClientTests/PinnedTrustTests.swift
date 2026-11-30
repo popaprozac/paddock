@@ -1,7 +1,7 @@
 import Foundation
 import Security
 import Testing
-@testable import PaddockCore
+@testable import PaddockClient
 
 /// The certificates are shaped as paddock-control's pki.go makes them, with fixed dates: two CAs
 /// with the same name, and a server certificate for control.test, valid in January 2026, from each.

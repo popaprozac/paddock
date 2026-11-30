@@ -1,4 +1,9 @@
+#if canImport(CryptoKit)
 import CryptoKit
+#else
+// swift-crypto doesn't mark its keys Sendable, as CryptoKit does; they are immutable values.
+@preconcurrency import Crypto
+#endif
 import Foundation
 
 /// The link between `paddock serve` and paddock-control, the control plane: what a Mac sends and

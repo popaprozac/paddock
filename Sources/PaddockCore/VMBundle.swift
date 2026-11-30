@@ -48,3 +48,11 @@ public struct VMBundle: Sendable {
         try encoder.encode(config).write(to: configURL, options: .atomic)
     }
 }
+
+extension PaddockHome {
+    /// The bundle for a VM name. The bundle may not exist yet.
+    public func bundle(named name: String) throws -> VMBundle {
+        try BundleName.validate(name)
+        return VMBundle(url: vmsDirectory.appendingPathComponent(name, isDirectory: true))
+    }
+}

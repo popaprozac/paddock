@@ -1,5 +1,5 @@
 import Testing
-@testable import PaddockCore
+@testable import PaddockClient
 
 @Suite struct DurationFormatTests {
     @Test func subMillisecond() { #expect(DurationFormat.short(.microseconds(420)) == "0.4 ms") }

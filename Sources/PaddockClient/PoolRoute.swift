@@ -1,20 +1,13 @@
-import ArgumentParser
+#if canImport(Security)
 import Foundation
-import PaddockCore
-
-/// Where a VM command goes: the logged-in control plane's pool, or this Mac's serve.
-struct Target: ParsableArguments {
-    @Flag(help: "Use this Mac's serve, not the pool of the control plane this Mac is logged in to. PADDOCK_LOCAL=1 does the same.")
-    var local = false
-}
 
 /// serve's requests through the pool: the control plane picks the Mac and passes the request to
 /// its serve. ServeClient's callers are synchronous (the CLI's commands, and paddock mcp, which
 /// calls them off its async threads), so this runs the link on its own task and hands the
 /// answers to the caller's thread in order.
-enum PoolRoute {
+public enum PoolRoute {
     /// The client identity VM commands use the pool with, or nil for this Mac's serve.
-    static func identity(local: Bool) throws -> ControlIdentity? {
+    public static func identity(local: Bool) throws -> ControlIdentity? {
         if local || ProcessInfo.processInfo.environment["PADDOCK_LOCAL"] == "1" {
             return nil
         }
@@ -25,7 +18,7 @@ enum PoolRoute {
     /// returns false; an error answer throws. A task's bundle, or a put's file, goes up from this
     /// Mac; a screenshot, a get's file or a task's new commits come back as data and are saved at
     /// the request's result path.
-    static func stream(_ request: ServeRequest, image: String?, as identity: ControlIdentity,
+    public static func stream(_ request: ServeRequest, image: String?, as identity: ControlIdentity,
                        onResponse: (ServeResponse) throws -> Bool) throws {
         let upload = (request.op == "task" ? request.bundle : request.op == "put" ? request.file : nil)
             .map { URL(fileURLWithPath: $0) }
@@ -127,11 +120,11 @@ private final class Answers: @unchecked Sendable {
 /// The process's one link to the control plane, opened by its first request and kept for the
 /// rest: paddock mcp makes a request per tool call, and a link each would cost every call a
 /// handshake and the audit log two events. A link that ended is opened again on the next request.
-actor SharedLink {
-    static let shared = SharedLink()
+public actor SharedLink {
+    public static let shared = SharedLink()
     private var current: Task<PoolConnection, Error>?
 
-    func connection(for identity: ControlIdentity) async throws -> PoolConnection {
+    public func connection(for identity: ControlIdentity) async throws -> PoolConnection {
         // Kept as a task, so requests that come while it opens wait for the same link.
         while let pending = current {
             if let connection = try? await pending.value, connection.isOpen {
@@ -145,3 +138,4 @@ actor SharedLink {
         return try await opening.value
     }
 }
+#endif

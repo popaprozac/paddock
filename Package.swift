@@ -16,9 +16,17 @@ let package = Package(
         // Reads image files for `paddock build`. PaddockCore decodes them with any Decoder, so the
         // guest binaries, which link PaddockCore, don't carry a YAML parser.
         .package(url: "https://github.com/jpsim/Yams", from: "6.2.2"),
+        // CryptoKit's API off Apple, for PaddockClient on Linux and Windows.
+        .package(url: "https://github.com/apple/swift-crypto", from: "3.15.1"),
     ],
     targets: [
-        .target(name: "PaddockCore"),
+        // What crosses the wire and the client's side of the link: it builds off Apple too, as the
+        // client for Linux and Windows will. PaddockCore re-exports it.
+        .target(
+            name: "PaddockClient",
+            dependencies: [.product(name: "Crypto", package: "swift-crypto", condition: .when(platforms: [.linux, .windows]))]
+        ),
+        .target(name: "PaddockCore", dependencies: ["PaddockClient"]),
         .executableTarget(
             name: "paddock",
             dependencies: [
@@ -30,6 +38,7 @@ let package = Package(
         ),
         .executableTarget(name: "paddock-guestd", dependencies: ["PaddockCore"]),
         .executableTarget(name: "paddock-session", dependencies: ["PaddockCore"]),
+        .testTarget(name: "PaddockClientTests", dependencies: ["PaddockClient"]),
         .testTarget(name: "PaddockCoreTests", dependencies: ["PaddockCore", .product(name: "Yams", package: "Yams")]),
         .testTarget(name: "PaddockTests", dependencies: ["paddock"]),
     ]

@@ -21,6 +21,14 @@ The script builds a release binary, signs it ad hoc with the
 signature and prints the binary's path. Virtualization.framework refuses to start VMs from an
 unsigned binary. Pass `debug` for a debug build. Run the tests with `swift test`.
 
+The executables share two Swift libraries. `PaddockClient` holds what crosses the wire and the
+client's side of the pool link: serve's requests and answers, the control plane's messages,
+tokens and saved identities, enrolling, and the link itself. It builds off Apple too, for the
+Linux and Windows client, with swift-crypto there in place of CryptoKit; the link and enrolling
+still need Apple's Security framework, so they build on macOS only for now. `PaddockCore` holds
+the rest, the VMs and serve's machinery, and re-exports `PaddockClient`. Keep code that a client
+needs, and that runs anywhere, in `PaddockClient`.
+
 The script also builds `paddock-net` next to the binary: each VM's userspace network stack,
 when `bench` or `serve` runs with `--userspace` (see [The userspace network](network.md)).
 It is Go, on [gvisor-tap-vsock](https://github.com/containers/gvisor-tap-vsock), with its module
@@ -50,6 +58,8 @@ with `go test ./...` there, and `GOOS=windows go vet ./...` checks the Windows-o
 - `swift build` and `swift test` on GitHub's `xcode-27` runner, since paddock uses macOS 27's
   SDK. SwiftPM clones the dependencies from GitHub with the job's read-only token, since GitHub
   sometimes refuses anonymous clones.
+- `swift build --target PaddockClient` on Linux, in Swift's 6.4.3 container on GitHub's
+  `ubuntu-24.04-arm` runner, so `PaddockClient` keeps building off Apple.
 - `go vet ./...` and `go test ./...` in each Go module on `macos-latest`, then
   `GOOS=linux go build ./...` in `paddock-control`, `GOOS=linux go vet ./...` in
   `paddock-guestd-linux` and `GOOS=windows go vet ./...` in `paddock-guestd-windows`.

@@ -30,6 +30,24 @@ jobs:
       - run: swift build
       - run: swift test
 
+  client-linux:
+    # PaddockClient builds off Apple too, for the Linux and Windows client: this keeps it so.
+    runs-on: ubuntu-24.04-arm
+    container: swift:6.4.3-resolute
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false  # as in the swift job: the next step's header is git's only one
+      - name: Clone from GitHub with the job's token
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          basic=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          echo "::add-mask::$basic"
+          git config --global http.https://github.com/.extraheader "AUTHORIZATION: basic $basic"
+      - run: swift --version
+      - run: swift build --target PaddockClient
+
   go:
     runs-on: macos-latest
     strategy:
