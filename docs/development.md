@@ -48,7 +48,8 @@ with `go test ./...` there, and `GOOS=windows go vet ./...` checks the Windows-o
 `.github/workflows/ci.yml` runs on every pull request and every push to `main`:
 
 - `swift build` and `swift test` on GitHub's `xcode-27` runner, since paddock uses macOS 27's
-  SDK.
+  SDK. SwiftPM clones the dependencies from GitHub with the job's read-only token, since GitHub
+  sometimes refuses anonymous clones.
 - `go vet ./...` and `go test ./...` in each Go module on `macos-latest`, then
   `GOOS=linux go build ./...` in `paddock-control`, `GOOS=linux go vet ./...` in
   `paddock-guestd-linux` and `GOOS=windows go vet ./...` in `paddock-guestd-windows`.
