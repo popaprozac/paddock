@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import paddock
+import PaddockClient
 
 /// serve's lines that paddock-control reads or writes by field name, in a file its Go tests answer
 /// with too, so a field renamed on either side fails a test.

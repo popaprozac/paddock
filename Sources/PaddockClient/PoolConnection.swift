@@ -1,5 +1,5 @@
+#if canImport(Security)
 import Foundation
-import PaddockCore
 import Security
 
 /// A client's link to the control plane, for the CLI and `paddock mcp`: it proves it's the
@@ -9,8 +9,8 @@ import Security
 /// A WebSocket task URLSession ends, at TLS or later, can leave a pending receive() never resumed,
 /// as serve's link found; so the link ends every request as soon as URLSession says the task ended,
 /// never by waiting on receive() alone.
-final class PoolConnection: @unchecked Sendable {
-    let identity: ControlIdentity
+public final class PoolConnection: @unchecked Sendable {
+    public let identity: ControlIdentity
     private let session: URLSession
     private let socket: URLSessionWebSocketTask
     private let trust: PinnedTrust
@@ -36,7 +36,7 @@ final class PoolConnection: @unchecked Sendable {
     }
 
     /// The logged-in client's identity, or why there is none.
-    static func identity(in home: PaddockHome = .fromEnvironment()) throws -> ControlIdentity {
+    public static func identity(in home: PaddockHome = .fromEnvironment()) throws -> ControlIdentity {
         guard let identity = try ControlIdentity.load(.client, from: ControlIdentity.folder(in: home, for: .client)) else {
             throw PaddockError("not logged in to a control plane: paddock login <url> --token <token>, with a token from "
                 + "'paddock-control login-token' where it runs")
@@ -45,7 +45,7 @@ final class PoolConnection: @unchecked Sendable {
     }
 
     /// Opens a link as `identity` and has it accepted, within 15 s.
-    static func open(_ identity: ControlIdentity) async throws -> PoolConnection {
+    public static func open(_ identity: ControlIdentity) async throws -> PoolConnection {
         guard let authority = SecCertificateCreateWithData(nil, identity.authority as CFData) else {
             throw PaddockError("the saved control plane CA can't be read; log in again")
         }
@@ -83,7 +83,7 @@ final class PoolConnection: @unchecked Sendable {
     /// ending after the one marked done, or with the request's error, or with why the link ended.
     /// With `sending`, for a streaming request such as a view, each piece goes up as it comes while
     /// the answers come back, and its end ends the request's input.
-    func request(_ message: ControlLink.Message, upload: URL? = nil,
+    public func request(_ message: ControlLink.Message, upload: URL? = nil,
                  sending: AsyncStream<Data>? = nil) -> AsyncThrowingStream<ControlLink.Message, Error> {
         var message = message
         let (stream, continuation) = AsyncThrowingStream<ControlLink.Message, Error>.makeStream()
@@ -134,7 +134,7 @@ final class PoolConnection: @unchecked Sendable {
     }
 
     /// The answers to one request, all of them, or its error.
-    func ask(_ message: ControlLink.Message) async throws -> [ControlLink.Message] {
+    public func ask(_ message: ControlLink.Message) async throws -> [ControlLink.Message] {
         var answers: [ControlLink.Message] = []
         for try await answer in request(message) {
             answers.append(answer)
@@ -142,13 +142,13 @@ final class PoolConnection: @unchecked Sendable {
         return answers
     }
 
-    func close() {
+    public func close() {
         socket.cancel(with: .normalClosure, reason: nil)
         session.finishTasksAndInvalidate()
     }
 
     /// Whether the link still takes requests: it hasn't ended, from either side.
-    var isOpen: Bool {
+    public var isOpen: Bool {
         lock.withLock { ended == nil }
     }
 
@@ -253,3 +253,4 @@ final class PoolConnection: @unchecked Sendable {
         return PaddockError("can't reach the control plane at \(identity.url.absoluteString): \(error.localizedDescription)")
     }
 }
+#endif

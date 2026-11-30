@@ -21,6 +21,14 @@ The script builds a release binary, signs it ad hoc with the
 signature and prints the binary's path. Virtualization.framework refuses to start VMs from an
 unsigned binary. Pass `debug` for a debug build. Run the tests with `swift test`.
 
+The executables share two Swift libraries. `PaddockClient` holds what crosses the wire and the
+client's side of the pool link: serve's requests and answers, the control plane's messages,
+tokens and saved identities, enrolling, and the link itself. It builds off Apple too, for the
+Linux and Windows client, with swift-crypto there in place of CryptoKit; the link and enrolling
+still need Apple's Security framework, so they build on macOS only for now. `PaddockCore` holds
+the rest, the VMs and serve's machinery, and re-exports `PaddockClient`. Keep code that a client
+needs, and that runs anywhere, in `PaddockClient`.
+
 The script also builds `paddock-net` next to the binary: each VM's userspace network stack,
 when `bench` or `serve` runs with `--userspace` (see [The userspace network](network.md)).
 It is Go, on [gvisor-tap-vsock](https://github.com/containers/gvisor-tap-vsock), with its module

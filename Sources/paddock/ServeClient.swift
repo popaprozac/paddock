@@ -2,65 +2,6 @@ import ArgumentParser
 import Foundation
 import PaddockCore
 
-/// A request to `paddock serve`, sent as one line of JSON over its socket.
-struct ServeRequest: Codable {
-    var op: String  // "acquire", "release", "renew", "exec", "task", "put", "get", "screenshot", "axtree", "input", "status", "show" or "hide"
-    var vm: String?
-    var command: String?
-    var bundle: String?  // task: absolute path of the git bundle to work on
-    var result: String?  // task and screenshot: absolute path to save the result at
-    var allow: [String]?  // acquire: the names the VM may reach on the userspace network
-    var input: InputAction?  // input: what to send to the VM's pointer or keyboard
-    var wait: Bool?  // acquire: false answers busy at once when no warm VM is free, instead of waiting
-    var watch: Bool?  // view: frames only, with no input taken, so agents keep driving the VM
-    var file: String?  // put: absolute path of the file on this Mac to copy into the VM
-    var path: String?  // put and get: the path in the VM, absolute or from the account's home; "" is the home folder
-    var name: String?  // put: the file's own name, for a path that is a folder in the VM
-    var url: String?   // join: the control plane to link this Mac to
-    var token: String?  // join: a join token, the first time this Mac joins that control plane
-    var force: Bool?   // leave: hand back the VMs the pool holds here, rather than refuse
-    var offering: Bool?  // offer: whether this Mac hands out VMs
-    var pool: Bool?    // acquire: set by this Mac's link to the control plane, so leave knows the pool's VMs
-    var idle: Int?     // acquire: seconds the VM may go unused before it lapses; an hour if nil
-    var image: String?  // acquire: the golden image to clone, when serve has more than one
-}
-
-/// One piece of input for a VM, sent with the "input" request. Coordinates are the guest's screen
-/// pixels from the top left, as in screenshots and accessibility frames.
-struct InputAction: Codable {
-    var kind: String  // "click", "type", "key" or "scroll"
-    var x: Int?
-    var y: Int?
-    var button: String?  // click: "left", the default, or "right"
-    var count: Int?      // click: how many in a row, 1 to 3
-    var text: String?    // type: characters a US keyboard types
-    var keys: [String]?  // key: combinations such as "cmd+s", pressed in order
-    var down: Int?       // scroll: lines toward the end of the content; negative scrolls up
-    var right: Int?      // scroll: lines toward the right; negative scrolls left
-}
-
-/// serve's one-line answer: the VM and its address, or an error.
-struct ServeResponse: Codable {
-    var vm: String?
-    var ip: String?
-    var os: String?      // acquire: macos, linux or windows
-    var screen: Bool?    // acquire: whether the VM has a screen
-    var width: Int?      // acquire: the guest's screen in pixels, as its config sets it
-    var height: Int?
-    var output: String?  // exec: one line of the command's output
-    var exit: Int32?     // exec and task: the command's exit status, last
-    var result: String?  // task: where the bundle of new commits was saved, if there are any
-    var error: String?
-    var host: String?    // acquire through the pool: the name of the Mac the VM runs on
-    var busy: Bool?      // acquire that doesn't wait: no warm VM was free
-    var status: MacStatus?  // status: this Mac's usage and its slots', for paddock top
-    var idle: Int?       // acquire and renew: seconds the VM may go unused before it lapses
-
-    var line: String {
-        (try? JSONEncoder().encode(self)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
-    }
-}
-
 /// Sends serve's requests: to the pool of the control plane this Mac is logged in to, or, with
 /// `local`, PADDOCK_LOCAL=1 or no login, to this Mac's serve.
 enum ServeClient {
