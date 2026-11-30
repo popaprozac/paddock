@@ -1,3 +1,4 @@
+#if canImport(Security)  // PinnedTrust is Apple's; Linux and Windows check certificates in their transports
 import Foundation
 import Security
 import Testing
@@ -78,3 +79,4 @@ import Testing
         "BAMCA0cAMEQCIFX3FCObgAbrMtJR6L95yIVhX2yU2LbDsz21yXzUn+zIAiAfYu9KfCbp/zrrqw3Jsw86LM6M1UXY" +
         "pfvZoWez4HwN7A==")
 }
+#endif
