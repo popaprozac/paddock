@@ -25,6 +25,27 @@ import Testing
         #expect(TopView.lines(of: [studio], from: "x", width: 30).allSatisfy { $0.count <= 30 })
     }
 
+    @Test func countsEachImagesSlotsByState() {
+        func slot(_ number: Int, _ state: String, _ image: String?) -> ControlLink.SlotReport {
+            var slot = ControlLink.SlotReport(number: number, emptyReason: nil, assigned: false, warm: true, vm: nil, image: image)
+            slot.state = state
+            return slot
+        }
+        let mac = MacStatus(name: "Studio", image: nil, online: true, usage: nil, slots: [
+            slot(1, "warm", "golden"), slot(2, "assigned", "golden"), slot(3, "cold", "ubuntu"),
+            slot(4, "held", "ubuntu"), slot(5, "preparing", "golden"), slot(6, "empty", "ubuntu"),
+        ])
+        var golden = ImageSlots(image: "golden")
+        (golden.warm, golden.assigned, golden.preparing) = (1, 1, 1)
+        var ubuntu = ImageSlots(image: "ubuntu")
+        (ubuntu.cold, ubuntu.held, ubuntu.empty) = (1, 1, 1)
+        #expect(mac.imageSlots == [golden, ubuntu])
+        // A Mac before several images names its one image only in its hello.
+        let older = MacStatus(name: "Mini", image: "golden", online: true, usage: nil, slots: [slot(1, "warm", nil)])
+        #expect(older.imageSlots.map(\.image) == ["golden"])
+        #expect(MacStatus(name: "Empty", image: nil, online: true, usage: nil, slots: []).imageSlots.isEmpty)
+    }
+
     @Test func agesReadShort() {
         #expect(TopView.age(8) == "8s")
         #expect(TopView.age(252) == "4m 12s")

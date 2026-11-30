@@ -8,6 +8,8 @@ let package = Package(
         .executable(name: "paddock", targets: ["paddock"]),
         .executable(name: "paddock-guestd", targets: ["paddock-guestd"]),
         .executable(name: "paddock-session", targets: ["paddock-session"]),
+        // The menu bar app's executable; scripts/build.sh makes Paddock.app of it.
+        .executable(name: "paddock-app", targets: ["paddock-app"]),
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-argument-parser", from: "1.5.0"),
@@ -38,6 +40,7 @@ let package = Package(
         ),
         .executableTarget(name: "paddock-guestd", dependencies: ["PaddockCore"]),
         .executableTarget(name: "paddock-session", dependencies: ["PaddockCore"]),
+        .executableTarget(name: "paddock-app", dependencies: ["PaddockCore"]),
         .testTarget(name: "PaddockClientTests", dependencies: ["PaddockClient"]),
         .testTarget(name: "PaddockCoreTests", dependencies: ["PaddockCore", .product(name: "Yams", package: "Yams")]),
         .testTarget(name: "PaddockTests", dependencies: ["paddock"]),

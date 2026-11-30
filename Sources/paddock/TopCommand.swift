@@ -21,7 +21,7 @@ struct Top: AsyncParsableCommand {
 
     @MainActor
     func run() async throws {
-        let watcher = Watcher(pool: try PoolRoute.identity(local: target.local))
+        let watcher = StatusWatcher(pool: try PoolRoute.identity(local: target.local))
         let live = !json && isatty(STDOUT_FILENO) == 1
         guard live else {
             let snapshot = try await watcher.fetch()
@@ -63,56 +63,5 @@ struct Top: AsyncParsableCommand {
 
     private static func write(_ text: String) {
         FileHandle.standardOutput.write(Data(text.utf8))
-    }
-}
-
-/// Where `top` reads from: the pool, over one link it keeps open and opens again if it drops, or
-/// this Mac's serve.
-@MainActor
-private final class Watcher {
-    private let pool: ControlIdentity?
-    private var connection: PoolConnection?
-
-    init(pool: ControlIdentity?) {
-        self.pool = pool
-    }
-
-    var source: String {
-        guard let pool else { return "this Mac's serve" }
-        let port = pool.url.port.map { ":\($0)" } ?? ""
-        return "the pool at \(pool.url.host() ?? pool.url.absoluteString)\(port)"
-    }
-
-    func fetch() async throws -> (macs: [MacStatus], waiting: Int?) {
-        guard let pool else { return ([try await Self.local()], nil) }
-        do {
-            let connection: PoolConnection
-            if let open = self.connection {
-                connection = open
-            } else {
-                connection = try await PoolConnection.open(pool)
-                self.connection = connection
-            }
-            let reply = try await connection.ask(ControlLink.Message(type: "request", op: "hosts")).last
-            let macs = (reply?.hosts ?? []).sorted { $0.name < $1.name }.map {
-                MacStatus(name: $0.name, image: $0.image, online: $0.online, usage: $0.usage, slots: $0.slots ?? [])
-            }
-            return (macs, reply?.waiting)
-        } catch {
-            connection?.close()
-            connection = nil
-            throw error
-        }
-    }
-
-    /// This Mac's serve's status, from a thread of its own so Ctrl-C is handled while it answers.
-    private static func local() async throws -> MacStatus {
-        try await Task.detached {
-            let response = try ServeClient.send(ServeRequest(op: "status"), local: true)
-            guard let status = response.status else {
-                throw PaddockError("this paddock serve doesn't report status; restart it with this paddock")
-            }
-            return status
-        }.value
     }
 }
