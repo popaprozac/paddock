@@ -68,8 +68,9 @@ jobs:
 
   client-windows:
     # PaddockClient on Windows on Arm, on WinHTTP, tested against a real control plane as on Linux.
-    # No setup action installs Swift on Windows on Arm, so the job does, using the image's Visual
-    # Studio for the C++ tools and the Windows SDK.
+    # No setup action installs Swift on Windows on Arm, so the job does, with Visual Studio 2022's
+    # C++ tools: the image's Visual Studio 2026 has a C++ library that wants Clang 22, newer than
+    # Swift 6.4's.
     runs-on: windows-11-arm
     timeout-minutes: 45  # installing Swift takes a few minutes; as in the swift job
     steps:
@@ -84,6 +85,37 @@ jobs:
           basic=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
           echo "::add-mask::$basic"
           git config --global http.https://github.com/.extraheader "AUTHORIZATION: basic $basic"
+      - name: Install Visual Studio 2022's ARM64 C++ tools and Windows SDK, signed by Microsoft
+        run: |
+          $installer = "$env:RUNNER_TEMP\vs_BuildTools.exe"
+          curl.exe -fsSL -o $installer https://aka.ms/vs/17/release/vs_BuildTools.exe
+          $signature = Get-AuthenticodeSignature $installer
+          if ($signature.Status -ne "Valid" -or $signature.SignerCertificate.Subject -notmatch "O=Microsoft Corporation") {
+            throw "the installer isn't signed by Microsoft: $($signature.Status) $($signature.SignerCertificate.Subject)"
+          }
+          $install = Start-Process $installer -Wait -PassThru -ArgumentList "--quiet", "--wait", "--norestart", "--nocache",
+            "--add", "Microsoft.VisualStudio.Component.VC.Tools.ARM64", "--add", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+            "--add", "Microsoft.VisualStudio.Component.Windows11SDK.22621"
+          if ($install.ExitCode -notin 0, 3010) { throw "the installer exited with $($install.ExitCode)" }  # 3010: wants a restart
+      - name: Use Visual Studio 2022's tools
+        run: |
+          # Clang takes the toolset vcvarsall names over the newest Visual Studio: pass on what it sets.
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -products * -version "[17.0,18.0)" -requires Microsoft.VisualStudio.Component.VC.Tools.ARM64 -property installationPath
+          if (-not $vs) { throw "no Visual Studio 2022 with the ARM64 C++ tools" }
+          $before = @{}
+          Get-ChildItem env: | ForEach-Object { $before[$_.Name] = $_.Value }
+          $after = cmd /c "`"$vs\VC\Auxiliary\Build\vcvarsall.bat`" arm64 >nul 2>&1 && set"
+          foreach ($line in $after) {
+            if ($line -notmatch '^([^=]+)=(.*)$') { continue }
+            if ($matches[1] -eq 'Path') {
+              $old = $env:Path -split ';'
+              $matches[2] -split ';' | Where-Object { $_ -and $old -notcontains $_ } | Add-Content $env:GITHUB_PATH
+            } elseif ($before[$matches[1]] -ne $matches[2]) {
+              "$($matches[1])=$($matches[2])" | Add-Content $env:GITHUB_ENV
+            }
+          }
+          "VCToolsInstallDir=$((Get-Content $env:GITHUB_ENV | Select-String '^VCToolsInstallDir=') -replace '^VCToolsInstallDir=', '')"
       - name: Install Swift 6.4.3, signed by Apple
         run: |
           $installer = "$env:RUNNER_TEMP\swift-6.4.3-RELEASE-windows10-arm64.exe"

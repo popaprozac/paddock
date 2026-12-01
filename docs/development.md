@@ -91,8 +91,10 @@ with `go test ./...` there, and `GOOS=windows go vet ./...` checks the Windows-o
   builds and tests `PaddockClient` alone, on SwiftNIO; SwiftPM warns there that Yams, which only
   macOS's targets use, isn't used.
 - The same on Windows on Arm, on GitHub's `windows-11-arm` runner, on WinHTTP. No setup action
-  installs Swift there, so the job installs Swift 6.4.3 from swift.org each run, after checking
-  the installer is signed by Apple, and builds with the image's Visual Studio.
+  installs Swift there, so the job installs it each run: Visual Studio 2022's ARM64 C++ tools and
+  Windows SDK, which it uses through `vcvarsall`, since the image's Visual Studio 2026 has a C++
+  library that wants a newer Clang than Swift 6.4's, then Swift 6.4.3 from swift.org. It checks
+  each installer is signed by Microsoft or Apple first.
 - `go vet ./...` and `go test ./...` in each Go module on `macos-latest`, then
   `GOOS=linux go build ./...` in `paddock-control`, `GOOS=linux go vet ./...` in
   `paddock-guestd-linux` and `GOOS=windows go vet ./...` in `paddock-guestd-windows`.
