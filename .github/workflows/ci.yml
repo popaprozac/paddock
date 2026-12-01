@@ -137,10 +137,13 @@ jobs:
       - run: cd paddock-control && go build -buildvcs=false -o "$RUNNER_TEMP/paddock-control.exe" .
         shell: bash
       - run: swift --version
-      - run: swift build
+      # shortcut: SwiftPM's native build system, which leaves the toolset to Clang and so to
+      # vcvarsall; Swift Build picks the newest Visual Studio itself, 2026 here. Drop both this and
+      # Visual Studio 2022 once Swift's Clang is 22 or newer.
+      - run: swift build --build-system native
       - run: |
           $env:PADDOCK_CONTROL = "$env:RUNNER_TEMP\paddock-control.exe"
-          swift test
+          swift test --build-system native
 
   go:
     runs-on: macos-latest

@@ -94,7 +94,8 @@ with `go test ./...` there, and `GOOS=windows go vet ./...` checks the Windows-o
   installs Swift there, so the job installs it each run: Visual Studio 2022's ARM64 C++ tools and
   Windows SDK, which it uses through `vcvarsall`, since the image's Visual Studio 2026 has a C++
   library that wants a newer Clang than Swift 6.4's, then Swift 6.4.3 from swift.org. It checks
-  each installer is signed by Microsoft or Apple first.
+  each installer is signed by Microsoft or Apple first. It builds with SwiftPM's native build
+  system, which leaves the toolset to Clang: Swift Build picks the newest Visual Studio itself.
 - `go vet ./...` and `go test ./...` in each Go module on `macos-latest`, then
   `GOOS=linux go build ./...` in `paddock-control`, `GOOS=linux go vet ./...` in
   `paddock-guestd-linux` and `GOOS=windows go vet ./...` in `paddock-guestd-windows`.
