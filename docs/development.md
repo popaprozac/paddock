@@ -26,9 +26,13 @@ client's side of the pool link: serve's requests and answers, the control plane'
 tokens and saved identities, enrolling, and the link itself. It builds off Apple too, for the
 Linux and Windows client, with swift-crypto there in place of CryptoKit. The link trusts only
 the pool's CA, which each OS does its own way, so `ControlTransport` has one implementation per
-OS behind `LinkSocket`: URLSession with `PinnedTrust` on macOS, SwiftNIO on Linux, where
-URLSession can't trust a private CA; Windows has none yet. Off macOS the package declares only
-`PaddockClient` and its tests, so `swift build` and `swift test` there build those alone.
+OS behind `LinkSocket`: URLSession with `PinnedTrust` on macOS; SwiftNIO on Linux, where
+URLSession can't trust a private CA; and WinHTTP on Windows, where SwiftNIO doesn't build, with
+WinHTTP's own checks off and the certificate checked against a chain engine whose only root is
+the pool's CA. On Windows the saved identity's folder and files take the user profile's
+permissions (the user, SYSTEM and Administrators), since POSIX modes don't apply there. Off macOS
+the package declares only `PaddockClient` and its tests, so `swift build` and `swift test` there
+build those alone.
 `PaddockCore` holds
 the rest: the VMs, serve's machinery, and how the CLI and the menu bar app reach serve
 (`ServeClient`, and `StatusWatcher` for what `top` and the app show). It re-exports
@@ -86,6 +90,9 @@ with `go test ./...` there, and `GOOS=windows go vet ./...` checks the Windows-o
 - The same on Linux, in Swift's 6.4.3 container on GitHub's `ubuntu-24.04-arm` runner, which
   builds and tests `PaddockClient` alone, on SwiftNIO; SwiftPM warns there that Yams, which only
   macOS's targets use, isn't used.
+- The same on Windows on Arm, on GitHub's `windows-11-arm` runner, on WinHTTP. No setup action
+  installs Swift there, so the job installs Swift 6.4.3 from swift.org each run, after checking
+  the installer is signed by Apple, and builds with the image's Visual Studio.
 - `go vet ./...` and `go test ./...` in each Go module on `macos-latest`, then
   `GOOS=linux go build ./...` in `paddock-control`, `GOOS=linux go vet ./...` in
   `paddock-guestd-linux` and `GOOS=windows go vet ./...` in `paddock-guestd-windows`.
