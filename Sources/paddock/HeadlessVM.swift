@@ -522,6 +522,37 @@ extension HeadlessVM: @preconcurrency VZVirtualMachineDelegate {
     }
 }
 
+/// `paddock cp`'s two ways, through the agent's put and get and a move as the guest's account
+/// (see GuestCopy).
+extension HeadlessVM {
+    /// Copies the file at `file` on this Mac to `path` in the guest. `name` is the file's own name,
+    /// for a `path` that is a folder there.
+    func copyIn(_ file: URL, to path: String, name: String) async throws {
+        let windows = config.isWindows
+        if let problem = GuestCopy.problem(with: path, windows: windows) ?? GuestCopy.problem(with: name, windows: windows) {
+            throw PaddockError(problem)
+        }
+        let staging = GuestCopy.stagingName()
+        try await putInGuest(file, as: staging)
+        _ = try await runStep(GuestCopy.moveIn(staging, to: path, name: name, windows: windows),
+                              "put the file at \(path.isEmpty ? "the home folder" : path)")
+    }
+
+    /// Copies the file at `path` in the guest to `file` on this Mac.
+    func copyOut(_ path: String, to file: URL) async throws {
+        let windows = config.isWindows
+        if let problem = GuestCopy.problem(with: path, windows: windows) {
+            throw PaddockError(problem)
+        }
+        let staging = GuestCopy.stagingName()
+        defer {
+            Task { _ = try? await self.runInGuest(GuestCopy.remove(staging, windows: windows), output: { _ in }) }
+        }
+        _ = try await runStep(GuestCopy.stageOut(path, as: staging, windows: windows), "read \(path)")
+        try await getFromGuest(staging, to: file)
+    }
+}
+
 /// Whether a continuation was resumed, for two callbacks that race to resume it on the main actor.
 @MainActor
 private final class Once {

@@ -1,9 +1,11 @@
 import ArgumentParser
 import Foundation
-import PaddockCore
+import PaddockClient
 
-struct Acquire: ParsableCommand {
-    static let configuration = CommandConfiguration(
+public struct Acquire: ParsableCommand {
+    public init() {}
+
+    public static let configuration = CommandConfiguration(
         abstract: "Take the warm VM from paddock serve, waiting while the slot fills.",
         discussion: """
             Prints the VM's name and address, or with --json serve's whole answer, for scripts. \
@@ -30,13 +32,13 @@ struct Acquire: ParsableCommand {
 
     @OptionGroup var target: Target
 
-    func validate() throws {
+    public func validate() throws {
         if let idle, DurationFormat.seconds(in: idle) == nil {
             throw ValidationError("--idle is a number and s, m, h or d, such as 30m or 4h")
         }
     }
 
-    func run() throws {
+    public func run() throws {
         let names = allow?.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         let started = ContinuousClock.now
         let request = ServeRequest(op: "acquire", allow: names, idle: idle.flatMap(DurationFormat.seconds(in:)))
@@ -53,8 +55,10 @@ struct Acquire: ParsableCommand {
     }
 }
 
-struct Screenshot: ParsableCommand {
-    static let configuration = CommandConfiguration(
+public struct Screenshot: ParsableCommand {
+    public init() {}
+
+    public static let configuration = CommandConfiguration(
         abstract: "Save the screen of a VM that paddock acquire handed out, as a PNG.",
         discussion: "serve reads the VM's framebuffer on this Mac; the guest grants nothing and runs nothing.")
 
@@ -66,11 +70,11 @@ struct Screenshot: ParsableCommand {
 
     @OptionGroup var target: Target
 
-    func validate() throws {
+    public func validate() throws {
         try BundleName.validate(vm)
     }
 
-    func run() throws {
+    public func run() throws {
         let url = URL(fileURLWithPath: output ?? "\(vm).png").standardizedFileURL
         let started = ContinuousClock.now
         _ = try ServeClient.send(ServeRequest(op: "screenshot", vm: vm, result: url.path), local: target.local)
@@ -78,8 +82,10 @@ struct Screenshot: ParsableCommand {
     }
 }
 
-struct AXTreeCommand: ParsableCommand {
-    static let configuration = CommandConfiguration(
+public struct AXTreeCommand: ParsableCommand {
+    public init() {}
+
+    public static let configuration = CommandConfiguration(
         commandName: "axtree",
         abstract: "Print the accessibility tree of the focused app in a VM that paddock acquire handed out.",
         discussion: """
@@ -94,11 +100,11 @@ struct AXTreeCommand: ParsableCommand {
 
     @OptionGroup var target: Target
 
-    func validate() throws {
+    public func validate() throws {
         try BundleName.validate(vm)
     }
 
-    func run() throws {
+    public func run() throws {
         try ServeClient.stream(ServeRequest(op: "axtree", vm: vm), local: target.local) { response in
             if let output = response.output {
                 print(output)
@@ -123,8 +129,10 @@ private let pointerDiscussion = """
     'paddock screenshot' and the frames 'paddock axtree' prints. \(inputDiscussion)
     """
 
-struct Click: ParsableCommand {
-    static let configuration = CommandConfiguration(
+public struct Click: ParsableCommand {
+    public init() {}
+
+    public static let configuration = CommandConfiguration(
         abstract: "Click in a VM that paddock acquire handed out.", discussion: pointerDiscussion)
 
     @Argument(help: "VM that 'paddock acquire' printed.") var vm: String
@@ -134,16 +142,18 @@ struct Click: ParsableCommand {
     @Flag(help: "Click twice in a row.") var double = false
     @OptionGroup var target: Target
 
-    func validate() throws { try BundleName.validate(vm) }
+    public func validate() throws { try BundleName.validate(vm) }
 
-    func run() throws {
+    public func run() throws {
         try sendInput(vm, InputAction(kind: "click", x: x, y: y, button: right ? "right" : "left", count: double ? 2 : 1),
                       local: target.local)
     }
 }
 
-struct TypeText: ParsableCommand {
-    static let configuration = CommandConfiguration(
+public struct TypeText: ParsableCommand {
+    public init() {}
+
+    public static let configuration = CommandConfiguration(
         commandName: "type",
         abstract: "Type text into a VM that paddock acquire handed out, as key presses.",
         discussion: """
@@ -156,16 +166,18 @@ struct TypeText: ParsableCommand {
     @Argument(help: "Text to type.") var text: String
     @OptionGroup var target: Target
 
-    func validate() throws {
+    public func validate() throws {
         try BundleName.validate(vm)
         do { _ = try KeyInput.strokes(typing: text) } catch let error as PaddockError { throw ValidationError(error.message) }
     }
 
-    func run() throws { try sendInput(vm, InputAction(kind: "type", text: text), local: target.local) }
+    public func run() throws { try sendInput(vm, InputAction(kind: "type", text: text), local: target.local) }
 }
 
-struct Key: ParsableCommand {
-    static let configuration = CommandConfiguration(
+public struct Key: ParsableCommand {
+    public init() {}
+
+    public static let configuration = CommandConfiguration(
         abstract: "Press key combinations in a VM that paddock acquire handed out.",
         discussion: """
             Each combination is modifiers and one key joined by +, such as cmd+s, cmd+shift+z, \
@@ -179,7 +191,7 @@ struct Key: ParsableCommand {
     @Argument(help: "Key combinations, such as cmd+s.") var combinations: [String]
     @OptionGroup var target: Target
 
-    func validate() throws {
+    public func validate() throws {
         try BundleName.validate(vm)
         guard !combinations.isEmpty else { throw ValidationError("give at least one key combination, such as cmd+s") }
         for combination in combinations {
@@ -187,11 +199,13 @@ struct Key: ParsableCommand {
         }
     }
 
-    func run() throws { try sendInput(vm, InputAction(kind: "key", keys: combinations), local: target.local) }
+    public func run() throws { try sendInput(vm, InputAction(kind: "key", keys: combinations), local: target.local) }
 }
 
-struct Scroll: ParsableCommand {
-    static let configuration = CommandConfiguration(
+public struct Scroll: ParsableCommand {
+    public init() {}
+
+    public static let configuration = CommandConfiguration(
         abstract: "Scroll in a VM that paddock acquire handed out.",
         discussion: """
             Directions are the content's, as with macOS's default natural scrolling; a guest that \
@@ -207,18 +221,20 @@ struct Scroll: ParsableCommand {
     @Option(help: "Lines to scroll left.") var left = 0
     @OptionGroup var target: Target
 
-    func validate() throws {
+    public func validate() throws {
         try BundleName.validate(vm)
         guard [down, up, right, left].allSatisfy({ $0 >= 0 }) else { throw ValidationError("give lines as positive numbers") }
     }
 
-    func run() throws {
+    public func run() throws {
         try sendInput(vm, InputAction(kind: "scroll", x: x, y: y, down: down - up, right: right - left), local: target.local)
     }
 }
 
-struct Release: ParsableCommand {
-    static let configuration = CommandConfiguration(
+public struct Release: ParsableCommand {
+    public init() {}
+
+    public static let configuration = CommandConfiguration(
         abstract: "Hand a VM back to paddock serve, which deletes it and restores a fresh one.")
 
     @Argument(help: "VM that 'paddock acquire' printed.")
@@ -226,18 +242,20 @@ struct Release: ParsableCommand {
 
     @OptionGroup var target: Target
 
-    func validate() throws {
+    public func validate() throws {
         try BundleName.validate(vm)
     }
 
-    func run() throws {
+    public func run() throws {
         _ = try ServeClient.send(ServeRequest(op: "release", vm: vm), local: target.local)
         print("Released '\(vm)'; serve is restoring a fresh clone")
     }
 }
 
-struct Renew: ParsableCommand {
-    static let configuration = CommandConfiguration(
+public struct Renew: ParsableCommand {
+    public init() {}
+
+    public static let configuration = CommandConfiguration(
         abstract: "Count as use of a VM that paddock acquire handed out, so it doesn't go back while you wait.",
         discussion: """
             A VM goes back once nobody uses it for its idle time, an hour unless acquire's --idle \
@@ -250,59 +268,20 @@ struct Renew: ParsableCommand {
 
     @OptionGroup var target: Target
 
-    func validate() throws {
+    public func validate() throws {
         try BundleName.validate(vm)
     }
 
-    func run() throws {
+    public func run() throws {
         let response = try ServeClient.send(ServeRequest(op: "renew", vm: vm), local: target.local)
         print("Renewed '\(vm)': it goes back after \(DurationFormat.lease(response.idle ?? ServeRequest.defaultLease)) unused")
     }
 }
 
-struct Show: ParsableCommand {
-    static let configuration = CommandConfiguration(
-        abstract: "Put a VM that paddock acquire handed out on this Mac's screen, for a person to use.",
-        discussion: """
-            Run it on the Mac whose paddock serve runs the VM. The window takes your mouse and \
-            keyboard, and the VM keeps its resolution. Agents can still take screenshots, read the \
-            accessibility tree and run commands, but their clicks, typing and scrolling are refused \
-            until you hand the VM back: with 'paddock hide', by closing the window, or by quitting paddock from the Dock, which leaves serve running. \
-            From another Mac, use paddock view.
-            """)
+public struct Exec: ParsableCommand {
+    public init() {}
 
-    @Argument(help: "VM that 'paddock acquire' printed.")
-    var vm: String
-
-    func validate() throws {
-        try BundleName.validate(vm)
-    }
-
-    func run() throws {
-        _ = try ServeClient.send(ServeRequest(op: "show", vm: vm), local: true)
-        print("'\(vm)' is on screen; close its window or run 'paddock hide \(vm)' to hand it back")
-    }
-}
-
-struct Hide: ParsableCommand {
-    static let configuration = CommandConfiguration(
-        abstract: "Hand a VM that paddock show put on screen back to agents: its window goes off screen.")
-
-    @Argument(help: "VM that 'paddock acquire' printed.")
-    var vm: String
-
-    func validate() throws {
-        try BundleName.validate(vm)
-    }
-
-    func run() throws {
-        _ = try ServeClient.send(ServeRequest(op: "hide", vm: vm), local: true)
-        print("'\(vm)' is off screen; input from agents goes through again")
-    }
-}
-
-struct Exec: ParsableCommand {
-    static let configuration = CommandConfiguration(
+    public static let configuration = CommandConfiguration(
         abstract: "Run a command in a VM that paddock acquire handed out, through its guest agent.",
         discussion: """
             The command runs in a login shell as the guest's user, in its home folder, with no \
@@ -318,12 +297,12 @@ struct Exec: ParsableCommand {
 
     @OptionGroup var target: Target
 
-    func validate() throws {
+    public func validate() throws {
         try BundleName.validate(vm)
         guard !command.isEmpty else { throw ValidationError("give the command after --") }
     }
 
-    func run() throws {
+    public func run() throws {
         let request = ServeRequest(op: "exec", vm: vm, command: command.joined(separator: " "))
         let status = try ServeClient.run(request, local: target.local) { print($0) }.status
         if status != 0 {
@@ -332,8 +311,10 @@ struct Exec: ParsableCommand {
     }
 }
 
-struct RunTask: ParsableCommand {
-    static let configuration = CommandConfiguration(
+public struct RunTask: ParsableCommand {
+    public init() {}
+
+    public static let configuration = CommandConfiguration(
         commandName: "task",
         abstract: "Run a command on a git branch in a VM that paddock acquire handed out.",
         discussion: """
@@ -358,13 +339,13 @@ struct RunTask: ParsableCommand {
     @Argument(parsing: .postTerminator, help: "Command to run in the clone, after --.")
     var command: [String] = []
 
-    func validate() throws {
+    public func validate() throws {
         try BundleName.validate(vm)
         guard !command.isEmpty else { throw ValidationError("give the command after --") }
         guard FileManager.default.fileExists(atPath: bundle) else { throw ValidationError("no bundle at \(bundle)") }
     }
 
-    func run() throws {
+    public func run() throws {
         let request = ServeRequest(
             op: "task", vm: vm, command: command.joined(separator: " "),
             bundle: URL(fileURLWithPath: bundle).standardizedFileURL.path,

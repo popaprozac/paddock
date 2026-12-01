@@ -2,6 +2,7 @@ import ArgumentParser
 import CoreFoundation
 import Darwin
 import Foundation
+import PaddockCommands
 import PaddockCore
 
 struct Paddock: AsyncParsableCommand {

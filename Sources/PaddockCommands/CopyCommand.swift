@@ -1,9 +1,11 @@
 import ArgumentParser
 import Foundation
-import PaddockCore
+import PaddockClient
 
-struct Copy: ParsableCommand {
-    static let configuration = CommandConfiguration(
+public struct Copy: ParsableCommand {
+    public init() {}
+
+    public static let configuration = CommandConfiguration(
         commandName: "cp",
         abstract: "Copy a file into a VM that acquire handed out, or out of one.",
         discussion: """
@@ -21,7 +23,7 @@ struct Copy: ParsableCommand {
 
     @OptionGroup var target: Target
 
-    func run() throws {
+    public func run() throws {
         switch (GuestCopy.split(source), GuestCopy.split(destination)) {
         case let (nil, (vm, path)?):
             let file = URL(fileURLWithPath: source).absoluteURL.standardizedFileURL
@@ -44,36 +46,5 @@ struct Copy: ParsableCommand {
         default:
             throw ValidationError("give one path in a VM, as <vm>:<path>, and one on this Mac")
         }
-    }
-}
-
-/// `paddock cp`'s two ways, through the agent's put and get and a move as the guest's account
-/// (see GuestCopy).
-extension HeadlessVM {
-    /// Copies the file at `file` on this Mac to `path` in the guest. `name` is the file's own name,
-    /// for a `path` that is a folder there.
-    func copyIn(_ file: URL, to path: String, name: String) async throws {
-        let windows = config.isWindows
-        if let problem = GuestCopy.problem(with: path, windows: windows) ?? GuestCopy.problem(with: name, windows: windows) {
-            throw PaddockError(problem)
-        }
-        let staging = GuestCopy.stagingName()
-        try await putInGuest(file, as: staging)
-        _ = try await runStep(GuestCopy.moveIn(staging, to: path, name: name, windows: windows),
-                              "put the file at \(path.isEmpty ? "the home folder" : path)")
-    }
-
-    /// Copies the file at `path` in the guest to `file` on this Mac.
-    func copyOut(_ path: String, to file: URL) async throws {
-        let windows = config.isWindows
-        if let problem = GuestCopy.problem(with: path, windows: windows) {
-            throw PaddockError(problem)
-        }
-        let staging = GuestCopy.stagingName()
-        defer {
-            Task { _ = try? await self.runInGuest(GuestCopy.remove(staging, windows: windows), output: { _ in }) }
-        }
-        _ = try await runStep(GuestCopy.stageOut(path, as: staging, windows: windows), "read \(path)")
-        try await getFromGuest(staging, to: file)
     }
 }

@@ -1,6 +1,6 @@
 import ArgumentParser
 import Foundation
-import PaddockCore
+import PaddockClient
 #if os(Windows)
 import WinSDK
 #elseif canImport(Glibc)
@@ -11,8 +11,10 @@ import Musl
 import Darwin
 #endif
 
-struct Top: AsyncParsableCommand {
-    static let configuration = CommandConfiguration(
+public struct Top: AsyncParsableCommand {
+    public init() {}
+
+    public static let configuration = CommandConfiguration(
         abstract: "Watch the pool's Macs, or this Mac's: CPU, memory and disk, and each slot's VM and what it uses.",
         discussion: """
             On a Mac logged in to a control plane, shows every Mac in its pool and who holds each \
@@ -28,7 +30,7 @@ struct Top: AsyncParsableCommand {
     var json = false
 
     @MainActor
-    func run() async throws {
+    public func run() async throws {
         let watcher = StatusWatcher(pool: try PoolRoute.identity(local: target.local))
         let live = !json && Self.isTerminal()
         guard live else {
