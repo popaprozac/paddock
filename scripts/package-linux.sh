@@ -13,11 +13,16 @@ sdk_url=https://download.swift.org/swift-6.4.3-release/static-sdk/swift-6.4.3-RE
 sdk_checksum=529e6982974de78793c8348c1459105a772f54b464a51edf074e5b9c4bfe7c73  # from swift.org/install/linux
 # The SDK carries no license files, so the notices it needs are in scripts/notices: musl's, for
 # the musl it's built on; musl-fts's, the fts(3) it adds to musl (resources/fts/VERSION in
-# swift-docker's swift-ci/sdks/static-linux); and ICU's, for the ICU in its Foundation
-# (swift-foundation-icu's uvernum.h at the same Swift release). Change them with the SDK.
+# swift-docker's swift-ci/sdks/static-linux); ICU's, for the ICU in its Foundation
+# (swift-foundation-icu's uvernum.h at the same Swift release); and, at that Swift release,
+# swift-foundation's NOTICE.txt, for the base64 code it derives from others, and the BSD notice of
+# CoreFoundation's uuid.c. Change them with the SDK.
+swift_version=6.4.3
 musl_version=1.2.5
 musl_fts_version=1.2.7
 icu_version=76.1
+
+[[ "$sdk" == "swift-$swift_version-RELEASE_"* ]] || { echo "error: swift_version isn't the SDK's Swift" >&2; exit 1; }
 
 archs=("$@")
 [[ ${#archs[@]} -gt 0 ]] || archs=(aarch64 x86_64)
@@ -42,16 +47,19 @@ version="$(sed -n 's/^public let paddockVersion = "\(.*\)"$/\1/p' Sources/Paddoc
 
 swift sdk list | grep -qx "$sdk" || swift sdk install "$sdk_url" --checksum "$sdk_checksum"
 
-# Which notice a static library the link took code from needs: musl's, musl-fts's or ICU's, or
-# none, for Swift's runtime and Foundation (Apache 2.0 with the runtime library exception), LLVM's
-# C++ runtime (Apache 2.0 with the LLVM exception) and zlib, whose licenses ask for none in a
-# binary. A library this doesn't know stops the script, so a new one can't ship without its notice.
+# Which notice a static library the link took code from needs: one of those, or none, for the
+# rest of Swift's runtime, Foundation and dispatch (Apache 2.0 with the runtime library exception),
+# LLVM's C++ runtime (Apache 2.0 with the LLVM exception) and zlib, whose licenses ask for none in
+# a binary. A library this doesn't know stops the script, so a new one can't ship without its notice.
 notice_for() {
   case "$(basename "$1")" in
     libc.a|libm.a|libpthread.a|librt.a|libdl.a|libutil.a|libresolv.a|libcrypt.a|libxnet.a) echo musl ;;
     libfts.a) echo musl-fts ;;
     lib_FoundationICU.a) echo icu ;;
-    libswift*.a|libFoundation*.a|lib_Foundation*.a|libdispatch.a|libBlocksRuntime.a) echo none ;;
+    libFoundationEssentials.a|libFoundationInternationalization.a|lib_FoundationCShims.a|lib_FoundationCollections.a)
+      echo swift-foundation ;;
+    libCoreFoundation.a) echo corefoundation ;;
+    libswift*.a|libFoundation.a|libdispatch.a|libBlocksRuntime.a) echo none ;;
     libc++.a|libc++abi.a|libunwind.a|libclang_rt.*.a) echo none ;;
     libz.a) echo none ;;
     *) echo unknown ;;
@@ -103,6 +111,12 @@ notices() {  # <the notices the SDK's libraries need>...
       icu)
         printf '\n\n==== ICU %s (https://icu.unicode.org), in Foundation, from Swift'"'"'s static Linux SDK\n' "$icu_version"
         include scripts/notices/icu-$icu_version-LICENSE "icu/LICENSE" ;;
+      swift-foundation)
+        printf '\n\n==== swift-foundation %s (https://github.com/swiftlang/swift-foundation), from Swift'"'"'s static Linux SDK\n' "$swift_version"
+        include scripts/notices/swift-foundation-$swift_version-NOTICE.txt "swift-foundation/NOTICE.txt" ;;
+      corefoundation)
+        printf '\n\n==== CoreFoundation'"'"'s uuid.c, in swift-corelibs-foundation %s (https://github.com/swiftlang/swift-corelibs-foundation), from Swift'"'"'s static Linux SDK\n' "$swift_version"
+        include scripts/notices/corefoundation-$swift_version-uuid-COPYRIGHT "swift-corelibs-foundation/Sources/CoreFoundation/uuid.c" ;;
     esac
   done
 }
