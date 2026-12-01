@@ -60,7 +60,7 @@ public struct Screenshot: ParsableCommand {
 
     public static let configuration = CommandConfiguration(
         abstract: "Save the screen of a VM that paddock acquire handed out, as a PNG.",
-        discussion: "serve reads the VM's framebuffer on this Mac; the guest grants nothing and runs nothing.")
+        discussion: "serve reads the VM's framebuffer on its Mac; the guest grants nothing and runs nothing.")
 
     @Argument(help: "VM that 'paddock acquire' printed.")
     var vm: String

@@ -2,16 +2,16 @@ import ArgumentParser
 import Foundation
 import PaddockClient
 
-/// The commands that log this Mac in to a control plane as a client and look at its pool.
+/// The commands that log this computer in to a control plane as a client and look at its pool.
 
 public struct Login: AsyncParsableCommand {
     public init() {}
 
     public static let configuration = CommandConfiguration(
-        abstract: "Log in to a control plane, so this Mac's paddock commands use its pool.",
+        abstract: "Log in to a control plane, so this computer's paddock commands use its pool.",
         discussion: """
             Takes a login token from 'paddock-control login-token', where the control plane runs. \
-            paddock makes this Mac a key, which never leaves it, and trusts only the control \
+            paddock makes this computer a key, which never leaves it, and trusts only the control \
             plane's CA that the token names. The login is kept in the paddock home's client \
             folder, apart from a Mac's own link to the pool as a host. Logging in again \
             replaces it.
@@ -46,7 +46,7 @@ public struct Logout: AsyncParsableCommand {
     public init() {}
 
     public static let configuration = CommandConfiguration(
-        abstract: "Log out of the control plane: it forgets this client, and this Mac forgets the login.")
+        abstract: "Log out of the control plane: it forgets this client, and this computer forgets the login.")
 
     public func run() async throws {
         let home = PaddockHome.fromEnvironment()

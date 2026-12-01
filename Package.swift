@@ -86,6 +86,15 @@ products += [
     // The menu bar app's executable; scripts/build.sh makes Paddock.app of it.
     .executable(name: "paddock-app", targets: ["paddock-app"]),
 ]
+#else
+// paddock off the Mac: the client commands alone, in a binary named paddock too.
+targets += [
+    .executableTarget(
+        name: "paddock-client",
+        dependencies: ["PaddockCommands", .product(name: "ArgumentParser", package: "swift-argument-parser")]
+    ),
+]
+products += [.executable(name: "paddock", targets: ["paddock-client"])]
 #endif
 
 let package = Package(

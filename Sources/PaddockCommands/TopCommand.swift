@@ -17,8 +17,8 @@ public struct Top: AsyncParsableCommand {
     public static let configuration = CommandConfiguration(
         abstract: "Watch the pool's Macs, or this Mac's: CPU, memory and disk, and each slot's VM and what it uses.",
         discussion: """
-            On a Mac logged in to a control plane, shows every Mac in its pool and who holds each \
-            VM; with --local, or with no login, this Mac's serve. Redraws every 2 s until Ctrl-C. \
+            Logged in to a control plane, shows every Mac in its pool and who holds each VM; \
+            with --local, or with no login, this Mac's serve. Redraws every 2 s until Ctrl-C. \
             Every number is measured on the Macs, never asked of a guest: a VM's CPU and memory are \
             those of its Virtualization.framework process. With --json, or when the output isn't a \
             terminal, prints one snapshot and exits.
