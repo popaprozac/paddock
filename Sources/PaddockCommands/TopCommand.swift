@@ -49,7 +49,7 @@ public struct Top: AsyncParsableCommand {
         // Windows's console draws escape codes only when asked to.
         let console = GetStdHandle(STD_OUTPUT_HANDLE)
         var mode: DWORD = 0
-        if GetConsoleMode(console, &mode).boolValue {
+        if GetConsoleMode(console, &mode) {
             _ = SetConsoleMode(console, mode | DWORD(ENABLE_VIRTUAL_TERMINAL_PROCESSING))
         }
         #endif
@@ -91,7 +91,7 @@ public struct Top: AsyncParsableCommand {
     private static func width() -> Int {
         #if os(Windows)
         var info = CONSOLE_SCREEN_BUFFER_INFO()
-        guard GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE), &info).boolValue else { return 120 }
+        guard GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE), &info) else { return 120 }
         return Int(info.srWindow.Right - info.srWindow.Left) + 1
         #else
         var size = winsize()
