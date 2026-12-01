@@ -67,6 +67,48 @@ jobs:
       - run: swift build
       - run: PADDOCK_CONTROL="$RUNNER_TEMP/paddock-control" PADDOCK_BINARY="$(swift build --show-bin-path)/paddock" swift test
 
+  package-linux:
+    # The Linux packages: a static paddock from Swift's static Linux SDK for each architecture, on
+    # a runner of that architecture, so the command-line tests run the packaged binary itself.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+          - arch: x86_64
+            runner: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
+    container: swift:6.4.3-resolute
+    timeout-minutes: 30  # the SDK's download and two builds; as in the swift job
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false  # as in the swift job: the next step's header is git's only one
+      - name: Clone from GitHub with the job's token
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          basic=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          echo "::add-mask::$basic"
+          git config --global http.https://github.com/.extraheader "AUTHORIZATION: basic $basic"
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: paddock-control/go.mod
+          cache-dependency-path: paddock-control/go.sum
+      - run: cd paddock-control && go build -buildvcs=false -o "$RUNNER_TEMP/paddock-control" .  # as in the swift job
+      - run: scripts/package-linux.sh ${{ matrix.arch }}
+      - name: Test the packaged paddock against a real control plane
+        run: |
+          tar -xzf .build/package/paddock-*-linux-${{ matrix.arch }}.tar.gz -C "$RUNNER_TEMP"
+          PADDOCK_CONTROL="$RUNNER_TEMP/paddock-control" PADDOCK_BINARY="$(echo "$RUNNER_TEMP"/paddock-*-linux-${{ matrix.arch }}/paddock)" \
+            swift test --filter CommandLineTests
+      - uses: actions/upload-artifact@v7
+        with:
+          name: paddock-linux-${{ matrix.arch }}
+          path: .build/package/paddock-*-linux-${{ matrix.arch }}.tar.gz
+          if-no-files-found: error
+
   client-windows:
     # PaddockClient and paddock on Windows on Arm, on WinHTTP, tested against a real control plane
     # as on Linux.
