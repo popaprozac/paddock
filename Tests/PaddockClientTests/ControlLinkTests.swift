@@ -1,4 +1,8 @@
+#if canImport(CryptoKit)
 import CryptoKit
+#else
+@preconcurrency import Crypto
+#endif
 import Foundation
 import Testing
 @testable import PaddockClient
@@ -94,10 +98,11 @@ import Testing
         try ControlIdentity.checkCanSave(to: folder)
         #expect((try manager.attributesOfItem(atPath: folder.path)[.posixPermissions] as? Int) == 0o700)
         #expect(try manager.contentsOfDirectory(atPath: folder.path).isEmpty)
-        let readOnly = tmp.url.appendingPathComponent("read-only")
-        try manager.createDirectory(at: readOnly, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o500])
-        defer { try? manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: readOnly.path) }
-        let refused = readOnly.appendingPathComponent("client")
+        // A folder can't be made inside a file, by root either, as CI's Linux container runs the
+        // tests: a read-only folder refuses everyone but root.
+        let file = tmp.url.appendingPathComponent("a-file")
+        try Data().write(to: file)
+        let refused = file.appendingPathComponent("client")
         let error = #expect(throws: PaddockError.self) { try ControlIdentity.checkCanSave(to: refused) }
         #expect(error?.message.contains("can't save to \(refused.path)") == true)
         #expect(error?.message.contains("token still works") == true)

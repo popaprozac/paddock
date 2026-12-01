@@ -1,19 +1,12 @@
-#if canImport(Security)
 import Foundation
-import Security
 
 /// A client's link to the control plane, for the CLI and `paddock mcp`: it proves it's the
 /// logged-in client by signing the control plane's random bytes, then sends requests, each with an
-/// ID, and hands each request the answers that come back with that ID.
-///
-/// A WebSocket task URLSession ends, at TLS or later, can leave a pending receive() never resumed,
-/// as serve's link found; so the link ends every request as soon as URLSession says the task ended,
-/// never by waiting on receive() alone.
+/// ID, and hands each request the answers that come back with that ID. The WebSocket under it is
+/// this OS's, from ControlTransport.
 public final class PoolConnection: @unchecked Sendable {
     public let identity: ControlIdentity
-    private let session: URLSession
-    private let socket: URLSessionWebSocketTask
-    private let trust: PinnedTrust
+    private let socket: any LinkSocket
     private let lock = NSLock()
     private var waiting: [String: AsyncThrowingStream<ControlLink.Message, Error>.Continuation] = [:]
     private var handshake: [ControlLink.Message] = []
@@ -24,15 +17,9 @@ public final class PoolConnection: @unchecked Sendable {
     /// The handshake's two messages, the challenge and the welcome, before requests start.
     private static let handshakeID = ""
 
-    private init(identity: ControlIdentity, authority: SecCertificate) throws {
+    private init(identity: ControlIdentity, socket: any LinkSocket) {
         self.identity = identity
-        trust = PinnedTrust(.authority(authority))
-        session = URLSession(configuration: .ephemeral, delegate: trust, delegateQueue: nil)
-        var components = URLComponents(url: identity.url.appendingPathComponent("v1/client"), resolvingAgainstBaseURL: false)
-        components?.scheme = "wss"
-        guard let url = components?.url else { throw PaddockError("can't make the control plane's client URL") }
-        socket = session.webSocketTask(with: url)
-        socket.maximumMessageSize = 16 << 20
+        self.socket = socket
     }
 
     /// The logged-in client's identity, or why there is none.
@@ -46,17 +33,23 @@ public final class PoolConnection: @unchecked Sendable {
 
     /// Opens a link as `identity` and has it accepted, within 15 s.
     public static func open(_ identity: ControlIdentity) async throws -> PoolConnection {
-        guard let authority = SecCertificateCreateWithData(nil, identity.authority as CFData) else {
-            throw PaddockError("the saved control plane CA can't be read; log in again")
+        var components = URLComponents(url: identity.url.appendingPathComponent("v1/client"), resolvingAgainstBaseURL: false)
+        components?.scheme = "wss"
+        guard let url = components?.url else { throw PaddockError("can't make the control plane's client URL") }
+        let socket: any LinkSocket
+        do {
+            socket = try await ControlTransport.socket(to: url, authority: identity.authority)
+        } catch let error as PaddockError {
+            throw error
+        } catch {
+            throw PaddockError("can't reach the control plane at \(identity.url.absoluteString): \(error.localizedDescription)")
         }
-        let connection = try PoolConnection(identity: identity, authority: authority)
+        let connection = PoolConnection(identity: identity, socket: socket)
         try await connection.start()
         return connection
     }
 
     private func start() async throws {
-        trust.onTaskEnd { [weak self] in self?.end($0) }
-        socket.resume()
         Task.detached { [self] in await self.readAll() }
         let watchdog = Task.detached { [weak self] in
             try await Task.sleep(for: .seconds(15))
@@ -143,8 +136,7 @@ public final class PoolConnection: @unchecked Sendable {
     }
 
     public func close() {
-        socket.cancel(with: .normalClosure, reason: nil)
-        session.finishTasksAndInvalidate()
+        socket.close()
     }
 
     /// Whether the link still takes requests: it hasn't ended, from either side.
@@ -157,21 +149,13 @@ public final class PoolConnection: @unchecked Sendable {
     }
 
     private func readAll() async {
-        while true {
-            let message: ControlLink.Message
-            do {
-                let data: Data
-                switch try await socket.receive() {
-                case let .string(text): data = Data(text.utf8)
-                case let .data(bytes): data = bytes
-                @unknown default: continue
-                }
-                message = try ControlLink.decoder().decode(ControlLink.Message.self, from: data)
-            } catch {
-                end(error)
-                return
+        do {
+            for try await data in socket.messages {
+                deliver(try ControlLink.decoder().decode(ControlLink.Message.self, from: data))
             }
-            deliver(message)
+            end(PaddockError("the link closed"))
+        } catch {
+            end(error)
         }
     }
 
@@ -234,23 +218,22 @@ public final class PoolConnection: @unchecked Sendable {
     }
 
     private func send(_ message: ControlLink.Message) async throws {
-        try await socket.send(.string(String(decoding: try JSONEncoder().encode(message), as: UTF8.self)))
+        try await socket.send(String(decoding: try JSONEncoder().encode(message), as: UTF8.self))
     }
 
     /// Why the link failed, in words: refused, the certificate, or the network.
     private func explain(_ error: Error) -> Error {
         switch socket.closeCode {
-        case .policyViolation:
+        case 1008:  // policy violation
             return PaddockError("the control plane at \(identity.url.absoluteString) refused this client, which was removed "
                 + "or logged out: log in again with a new token from 'paddock-control login-token'")
-        case .goingAway:
+        case 1001:  // going away
             return PaddockError("the control plane at \(identity.url.absoluteString) stopped")
         default:
             break
         }
-        if let failure = trust.failure { return PaddockError(failure) }
+        if let failure = socket.failure { return PaddockError(failure) }
         if error is PaddockError { return error }
         return PaddockError("can't reach the control plane at \(identity.url.absoluteString): \(error.localizedDescription)")
     }
 }
-#endif
