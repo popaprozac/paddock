@@ -93,6 +93,27 @@ It goes in the `guest` folder's `windows` folder with `install.ps1`, which insta
 Windows service (see [Windows guests](guest-agent.md#windows-guests)). Its tests run on the Mac
 with `go test ./...` there, and `GOOS=windows go vet ./...` checks the Windows-only code.
 
+## Packages
+
+`scripts/package-linux.sh` builds the Linux `paddock` with Swift's static Linux SDK, for
+`aarch64`, `x86_64` or both: a static binary, linked with musl, that runs on any Linux with no
+Swift runtime installed. It runs on Linux, as in Swift's 6.4.3 container, since the package
+declares the Linux `paddock` only when the manifest is read off macOS, and installs the SDK first
+if it's missing, checked against the checksum swift.org publishes. Each binary goes in
+`paddock-<version>-linux-<arch>.tar.gz`, in `.build/package` or `PACKAGE_DIR`, with paddock's
+license and `THIRD-PARTY-NOTICES.txt`: the license and notice files of each package it's built
+with, the Mac-only ones left out, and of the SDK's C libraries. The script checks that the binary
+asks for no program interpreter and, built for this machine's architecture, that it prints its
+version, and prints each tarball's SHA-256.
+
+```bash
+scripts/package-linux.sh            # both architectures
+scripts/package-linux.sh aarch64    # one
+```
+
+The SDK's name, URL and checksum are at the top of the script; change them together, from
+swift.org's install page, with the Swift version CI uses.
+
 ## Continuous integration
 
 `.github/workflows/ci.yml` runs on every pull request and every push to `main`:
@@ -106,6 +127,9 @@ with `go test ./...` there, and `GOOS=windows go vet ./...` checks the Windows-o
   builds and tests `PaddockClient`, `PaddockCommands` and the client's `paddock`, on SwiftNIO;
   SwiftPM warns there that Yams, which only
   macOS's targets use, isn't used.
+- `scripts/package-linux.sh` for each architecture, in the same container on `ubuntu-24.04-arm`
+  and `ubuntu-24.04`, then the command-line tests against the packaged binary. Each run keeps both
+  tarballs as artifacts.
 - The same on Windows on Arm, on GitHub's `windows-11-arm` runner, on WinHTTP. No setup action
   installs Swift there, so the job installs it each run: Visual Studio 2022's ARM64 C++ tools and
   Windows SDK, which it uses through `vcvarsall`, since the image's Visual Studio 2026 has a C++
