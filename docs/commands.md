@@ -52,9 +52,13 @@ looks up the control plane's name with musl, which reads `/etc/hosts` and the DN
 `/etc/resolv.conf` but not `nsswitch.conf`, so a `.local` name that only mDNS answers, as through
 avahi and nss-mdns, doesn't resolve, and `login` stops with a DNS error. Log in by the control
 plane's address, by a DNS name such as its Tailscale MagicDNS name, or by a name in `/etc/hosts`.
-There are no releases yet. On Windows, build it with Swift 6.4, where `swift build -c release` builds only it
-and the libraries it uses (see [Continuous integration](development.md#continuous-integration)
-for the toolset CI uses there).
+On Windows, `scripts/package-windows.sh` packs it as `paddock-<version>-windows-<arch>.zip`, for
+`arm64` or `x64`: `paddock.exe` with the DLLs it needs, Swift's runtime and Microsoft's C++
+runtime among them, so it runs from the unzipped folder with nothing installed; CI builds both
+zips the same way. There are no releases yet. To build it yourself, use Swift 6.4, where
+`swift build -c release` builds only it and the libraries it uses (see
+[Continuous integration](development.md#continuous-integration) for the toolset CI uses on
+Windows).
 
 VMs live in `~/.paddock/vms` and restore images in `~/.paddock/cache/ipsw`. Set
 `PADDOCK_HOME` to use another directory. A VM that is running is locked, so it can't be cloned
