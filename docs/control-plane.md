@@ -13,7 +13,7 @@ paddock serve golden --control https://studio.local:7443 --join <token>   # on t
 paddock serve golden --control https://studio.local:7443                  # on that Mac, after
 paddock join https://studio.local:7443 --token <token>                    # or, with serve already running
 paddock-control login-token                 # back where it runs: a one-use token for a person
-paddock login https://studio.local:7443 --token <token>                   # on their Mac
+paddock login https://studio.local:7443 --token <token>                   # on their Mac, Linux or Windows machine
 paddock hosts                               # there: every Mac and its slots
 paddock top                                 # there: every Mac and VM, live
 paddock acquire                             # a warm VM from any Mac in the pool
@@ -30,8 +30,8 @@ paddock acquire                             # a warm VM from any Mac in the pool
 | `paddock-control login-token [-ttl 1h]` | Makes a token one person's CLI or one agent can log in with, for an hour by default and 24 hours at most, and prints the `paddock login` command to run. |
 | `paddock-control clients [-json]` | Lists every CLI or agent that logged in: its open links, when it was last seen and when it logged in. It marks a client stale when it has no links and never linked, as after a login that failed, or hasn't linked for over 7 days, and prints the `remove-client` command; it removes nothing itself. |
 | `paddock-control remove-client <ID or name>` | Removes a client: its links close at once, the VMs it holds are released, and it can't connect again unless it logs in with a new token. |
-| `paddock login <url> --token <token>` | On a person's Mac: logs in to the control plane, so this Mac's VM commands use the pool. Logging in again replaces the login. Before it uses the token, it checks it can save the login in `$PADDOCK_HOME/client`, as `serve --join` does for `host`; if it can't, it stops without contacting the control plane, so the token still works. |
-| `paddock logout` | The control plane forgets this client and releases its VMs, and this Mac forgets the login. |
+| `paddock login <url> --token <token>` | On a person's Mac, or Linux or Windows machine: logs in to the control plane, so its VM commands use the pool. Logging in again replaces the login. Before it uses the token, it checks it can save the login in `$PADDOCK_HOME/client`, as `serve --join` does for `host`; if it can't, it stops without contacting the control plane, so the token still works. |
+| `paddock logout` | The control plane forgets this client and releases its VMs, and this computer forgets the login. |
 | `paddock join <url> [--token <token>]` | On a Mac running `serve`: links it to the control plane's pool without a restart, as `serve --control` does at startup. The first time it needs a join token; after that this Mac joins again without one. It lasts until `paddock leave` or `serve` stops: a `serve` started again links only with `--control`. |
 | `paddock leave [--force]` | Closes this Mac's link to its pool; `serve` goes on serving here alone. While the pool holds VMs on this Mac it refuses and names them; `--force` wipes them first, and the control plane forgets them as soon as the Mac's next report says they're gone. |
 | `paddock offer on\|off` | Starts or stops this Mac's `serve` handing out VMs, here and to its pool. Off, warm VMs nobody holds stop, and VMs in use run until they're released; the slots keep their saved state, so `on` fills them again in seconds. An acquire meanwhile is refused here, and the pool offers it to another Mac. |

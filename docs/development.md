@@ -21,7 +21,7 @@ The script builds a release binary, signs it ad hoc with the
 signature and prints the binary's path. Virtualization.framework refuses to start VMs from an
 unsigned binary. Pass `debug` for a debug build. Run the tests with `swift test`.
 
-The executables share two Swift libraries. `PaddockClient` holds what crosses the wire and the
+The executables share three Swift libraries. `PaddockClient` holds what crosses the wire and the
 client's side of the pool link: serve's requests and answers, the control plane's messages,
 tokens and saved identities, enrolling, and the link itself. It also holds how the CLI and the
 menu bar app reach serve: `ServeClient`, through the pool or, on a Mac, to its own serve's
@@ -34,20 +34,33 @@ OS behind `LinkSocket`: URLSession with `PinnedTrust` on macOS; SwiftNIO on Linu
 URLSession can't trust a private CA; and WinHTTP on Windows, where SwiftNIO doesn't build, with
 WinHTTP's own checks off and the certificate checked against a chain engine whose only root is
 the pool's CA. On Windows the saved identity's folder and files take the user profile's
-permissions (the user, SYSTEM and Administrators), since POSIX modes don't apply there. Off macOS
-the package declares only `PaddockClient` and its tests, so `swift build` and `swift test` there
+permissions (the user, SYSTEM and Administrators), since POSIX modes don't apply there, and a
+saved identity, a `get`'s file, a screenshot or a task's bundle is written plainly to a temporary
+file that `MoveFileEx` puts in place, since Foundation's atomic write failed there now and then in
+CI.
+`PaddockCommands` holds the CLI's commands that use serve's pool: `acquire`, `exec`, `task`, `cp`,
+`screenshot`, `axtree`, the input commands, `release`, `renew`, `login`, `logout`, `hosts` and
+`top`. The Mac's `paddock` adds its own commands to them; off macOS, the `paddock-client` target
+makes a `paddock` with those alone. Off macOS the package declares only `PaddockClient`,
+`PaddockCommands`, that `paddock` and the client's tests, so `swift build` and `swift test` there
 build those alone. `PaddockCore` holds the rest: the VMs and serve's machinery. It re-exports
-`PaddockClient`. Keep code that a client needs, and that runs anywhere, in `PaddockClient`.
+`PaddockClient`. Keep code that a client needs, and that runs anywhere, in `PaddockClient`, and a
+command that runs anywhere in `PaddockCommands`.
 
 `PoolLinkTests` log in to a real control plane, and run when `PADDOCK_CONTROL` names a
 `paddock-control` binary: they start it on 127.0.0.1 in a folder in `/tmp`, log in with a login
 token, ask for the hosts, and check the refusals, of a token that pins another CA (before its
 secret goes out), of another control plane's certificate and, off macOS, of a certificate that
-doesn't list the address. Without it they're skipped.
+doesn't list the address. Without it they're skipped. `CommandLineTests` run the built `paddock`
+against one too, when `PADDOCK_BINARY` names it as well, each with a paddock home of its own: they
+log in, list the hosts, run `top --json` and log out, check that a login with a token pinning
+another CA fails and saves nothing, and that a VM command with no login goes to this machine's
+serve, which off macOS says serve runs only on a Mac.
 
 ```bash
 (cd paddock-control && go build -o /tmp/paddock-control .)
-PADDOCK_CONTROL=/tmp/paddock-control swift test
+swift build
+PADDOCK_CONTROL=/tmp/paddock-control PADDOCK_BINARY="$(swift build --show-bin-path)/paddock" swift test
 ```
 
 The script makes `Paddock.app`, the menu bar app, beside the binary too: the `paddock-app`
@@ -85,11 +98,13 @@ with `go test ./...` there, and `GOOS=windows go vet ./...` checks the Windows-o
 `.github/workflows/ci.yml` runs on every pull request and every push to `main`:
 
 - `swift build` and `swift test` on GitHub's `xcode-27` runner, since paddock uses macOS 27's
-  SDK, with `PADDOCK_CONTROL` set to a `paddock-control` the job builds. SwiftPM clones the
+  SDK, with `PADDOCK_CONTROL` set to a `paddock-control` the job builds and `PADDOCK_BINARY` to
+  the `paddock` it built. SwiftPM clones the
   dependencies from GitHub with the job's read-only token, since GitHub sometimes refuses
   anonymous clones.
 - The same on Linux, in Swift's 6.4.3 container on GitHub's `ubuntu-24.04-arm` runner, which
-  builds and tests `PaddockClient` alone, on SwiftNIO; SwiftPM warns there that Yams, which only
+  builds and tests `PaddockClient`, `PaddockCommands` and the client's `paddock`, on SwiftNIO;
+  SwiftPM warns there that Yams, which only
   macOS's targets use, isn't used.
 - The same on Windows on Arm, on GitHub's `windows-11-arm` runner, on WinHTTP. No setup action
   installs Swift there, so the job installs it each run: Visual Studio 2022's ARM64 C++ tools and

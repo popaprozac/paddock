@@ -24,7 +24,8 @@ Apache 2.0.
   pool's Macs at a glance. It only shows them for now.
 - **An MCP server**, `paddock mcp`, so an agent can drive a VM.
 - **A pool of Macs.** A control plane hands out VMs from every Mac in it; the Macs only connect
-  out, so none needs an open port.
+  out, so none needs an open port. Linux and Windows machines can use the pool too, with
+  paddock's commands that take a VM, built from source for now.
 
 ## Requirements
 
