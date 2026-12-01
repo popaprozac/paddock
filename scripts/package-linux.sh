@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Build paddock for Linux with Swift's static Linux SDK: one static binary per architecture, which
 # runs on any Linux with no Swift runtime installed. Each goes in
-# paddock-<version>-linux-<arch>.tar.gz with paddock's license and its packages' notices.
-# Runs on Linux, as in Swift's 6.4.3 container: the package declares the Linux paddock only when
-# the manifest is read off macOS. Installs the SDK first if it's missing.
+# paddock-<version>-linux-<arch>.tar.gz with paddock's license and the notices of what it's built
+# with. Runs on Linux, as in Swift's 6.4.3 container: the package declares the Linux paddock only
+# when the manifest is read off macOS. Installs the SDK first if it's missing.
 # Usage: scripts/package-linux.sh [aarch64|x86_64]...   (default: both)
 # Writes the tarballs in $PACKAGE_DIR (default: .build/package) and prints each one's SHA-256.
 set -euo pipefail
@@ -11,6 +11,11 @@ set -euo pipefail
 sdk=swift-6.4.3-RELEASE_static-linux-0.1.0
 sdk_url=https://download.swift.org/swift-6.4.3-release/static-sdk/swift-6.4.3-RELEASE/$sdk.artifactbundle.tar.gz
 sdk_checksum=529e6982974de78793c8348c1459105a772f54b464a51edf074e5b9c4bfe7c73  # from swift.org/install/linux
+# The SDK carries no license files, so the notices it needs are in scripts/notices: musl's, for
+# the musl it's built on, and ICU's, for the ICU in its Foundation (swift-foundation-icu's
+# uvernum.h at the same Swift release). Change them with the SDK.
+musl_version=1.2.5
+icu_version=76.1
 
 archs=("$@")
 [[ ${#archs[@]} -gt 0 ]] || archs=(aarch64 x86_64)
@@ -35,16 +40,34 @@ version="$(sed -n 's/^public let paddockVersion = "\(.*\)"$/\1/p' Sources/Paddoc
 
 swift sdk list | grep -qx "$sdk" || swift sdk install "$sdk_url" --checksum "$sdk_checksum"
 
-# The licenses of what the Linux paddock is built with: each package's, and the SDK's own (musl
-# and the rest of its C libraries). The Mac-only packages, for MCP and image files, are left out.
-# A text that appears more than once, as the SDK's do in each architecture's part, goes in once.
-notices() {
-  local bundle="$1" identity location pin dir file hash
+# Which notice a static library the link took code from needs: musl's or ICU's, or none, for
+# Swift's runtime and Foundation (Apache 2.0 with the runtime library exception), LLVM's C++
+# runtime (Apache 2.0 with the LLVM exception) and zlib, whose licenses ask for none in a binary.
+# A library this doesn't know stops the script, so a new one can't ship without its notice.
+notice_for() {
+  case "$(basename "$1")" in
+    libc.a|libm.a|libpthread.a|librt.a|libdl.a|libutil.a|libresolv.a|libcrypt.a|libxnet.a) echo musl ;;
+    lib_FoundationICU.a) echo icu ;;
+    libswift*.a|libFoundation*.a|lib_Foundation*.a|libdispatch.a|libBlocksRuntime.a) echo none ;;
+    libc++.a|libc++abi.a|libunwind.a|libclang_rt.*.a) echo none ;;
+    libz.a) echo none ;;
+    *) echo unknown ;;
+  esac
+}
+
+# The licenses of what the Linux paddock is built with: each package's, but the Mac-only ones,
+# for MCP and image files, and the SDK libraries' that ask for one. A text that appears more than
+# once, as Apache 2.0 does, goes in once, and its other places point to it.
+notices() {  # <the notices the SDK's libraries need>...
+  local identity location pin dir file hash need
   local -A seen=()
   include() {  # <file> <its name in the notices>
     hash="$(sha256sum "$1" | cut -d' ' -f1)"
-    [[ -z "${seen[$hash]:-}" ]] || return 0
-    seen[$hash]=1
+    if [[ -n "${seen[$hash]:-}" ]]; then
+      printf '\n---- %s: the same text as %s, above\n' "$2" "${seen[$hash]}"
+      return 0
+    fi
+    seen[$hash]="$2"
     echo "  notice: $2" >&2
     printf '\n---- %s\n\n' "$2"
     cat "$1"
@@ -66,21 +89,25 @@ notices() {
     /"revision" : "/ { rev = $4 }
     /"version" : "/  { ver = $4 }
     END { flush() }' Package.resolved)
-  printf '\n\n==== The static Linux SDK, %s\n' "$sdk"
-  local found=0
-  while read -r file; do
-    include "$file" "${file#"$bundle"/}"
-    found=1
-  done < <(find "$bundle" -type f \( -iname 'COPYRIGHT*' -o -iname 'LICENSE*' -o -iname 'NOTICE*' -o -iname 'COPYING*' \) \
-             -not -path '*/include/*' | sort)
-  # musl's MIT license asks for its notice in every copy, so a bundle without license files stops here.
-  [[ $found == 1 ]] || { echo "error: no license files in $bundle" >&2; return 1; }
+  for need in "$@"; do
+    case "$need" in
+      musl)
+        printf '\n\n==== musl %s (https://musl.libc.org), the C library, from Swift'"'"'s static Linux SDK\n' "$musl_version"
+        include scripts/notices/musl-$musl_version-COPYRIGHT "musl/COPYRIGHT" ;;
+      icu)
+        printf '\n\n==== ICU %s (https://icu.unicode.org), in Foundation, from Swift'"'"'s static Linux SDK\n' "$icu_version"
+        include scripts/notices/icu-$icu_version-LICENSE "icu/LICENSE" ;;
+    esac
+  done
 }
 
 for arch in "${archs[@]}"; do
   triple="$arch-swift-linux-musl"
-  swift build -c release --product paddock --swift-sdk "$triple" -Xlinker --strip-all
-  binary="$(swift build -c release --swift-sdk "$triple" --show-bin-path)/paddock"
+  bin="$(swift build -c release --swift-sdk "$triple" --show-bin-path)"
+  # lld's record of each archive member the link took and why: what the notices go by.
+  linked="$bin/paddock.why-extract"
+  swift build -c release --product paddock --swift-sdk "$triple" -Xlinker --strip-all -Xlinker "--why-extract=$linked"
+  binary="$bin/paddock"
   if readelf -l "$binary" | grep -q 'program interpreter'; then
     echo "error: $binary isn't static: it asks for a program interpreter" >&2
     exit 1
@@ -91,15 +118,30 @@ for arch in "${archs[@]}"; do
   fi
 
   sdk_root="$(swift sdk configure --show-configuration "$sdk" "$triple" | sed -n 's/^sdkRootPath: //p')"
-  bundle="${sdk_root%%"$sdk.artifactbundle"*}$sdk.artifactbundle"
-  [[ -d "$bundle" ]] || { echo "error: can't find the SDK's bundle from its root, $sdk_root" >&2; exit 1; }
+  if [[ "$sdk_root" != *"/musl-$musl_version.sdk/"* ]]; then
+    echo "error: the SDK's musl isn't $musl_version ($sdk_root): update musl_version and its notice" >&2
+    exit 1
+  fi
+  [[ -s "$linked" ]] || { echo "error: no link record at $linked: delete $bin and run this again" >&2; exit 1; }
+  needs=()
+  while read -r library; do
+    need="$(notice_for "$library")"
+    echo "  linked: $library ($need)" >&2
+    case "$need" in
+      unknown) echo "error: no notice is known for $library: add it to notice_for" >&2; exit 1 ;;
+      none) ;;
+      *) [[ " ${needs[*]-} " == *" $need "* ]] || needs+=("$need") ;;
+    esac
+  done < <(awk -F'\t' 'NR > 1 { sub(/\(.*$/, "", $2); print $2 }' "$linked" | sort -u |
+             grep -v -e "^$root/.build/" -e '^\.build/')  # the packages' own, whose notices come from their checkouts
+  [[ " ${needs[*]-} " == *" musl "* ]] || { echo "error: the link record shows no musl, so it can't be read right" >&2; exit 1; }
 
   name="paddock-$version-linux-$arch"
   rm -rf "${out:?}/$name" "$out/$name.tar.gz"
   mkdir "$out/$name"
   cp "$binary" "$out/$name/paddock"
   cp LICENSE "$out/$name/LICENSE"
-  notices "$bundle" > "$out/$name/THIRD-PARTY-NOTICES.txt"
+  notices "${needs[@]}" > "$out/$name/THIRD-PARTY-NOTICES.txt"
   tar -C "$out" --owner=0 --group=0 --numeric-owner -czf "$out/$name.tar.gz" "$name"
   rm -rf "${out:?}/$name"
   echo "$(sha256sum "$out/$name.tar.gz" | cut -d' ' -f1)  $out/$name.tar.gz ($(du -h "$out/$name.tar.gz" | cut -f1))"
