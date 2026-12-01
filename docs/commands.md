@@ -44,10 +44,17 @@ On Linux and Windows, `paddock` has only the commands that can use a pool: `acqu
 `task`, `cp`, `screenshot`, `axtree`, `click`, `type`, `key`, `scroll`, `release`, `renew`, `top`,
 `login`, `logout` and `hosts`. `serve` runs only on a Mac, so they need a login to a control
 plane; without one, they say so. The login is kept in the paddock home, `~/.paddock` or
-`PADDOCK_HOME`, as on a Mac. There are no packages yet: build it with Swift 6.4, where
-`swift build -c release` builds only it and the libraries it uses (see
-[Continuous integration](development.md#continuous-integration) for the toolset CI uses on
-Windows).
+`PADDOCK_HOME`, as on a Mac. On Linux, `scripts/package-linux.sh` builds it as a static binary
+for each architecture, which runs on any Linux with nothing else installed, packed with its
+licenses as `paddock-<version>-linux-<arch>.tar.gz` (see [Packages](development.md#packages));
+CI builds both on every pull request and push to `main` and keeps them with the run. That binary
+looks up the control plane's name with musl, which reads `/etc/hosts` and the DNS servers in
+`/etc/resolv.conf` but not `nsswitch.conf`, so a `.local` name that only mDNS answers, as through
+avahi and nss-mdns, doesn't resolve, and `login` stops with a DNS error. Log in by the control
+plane's address, by a DNS name such as its Tailscale MagicDNS name, or by a name in `/etc/hosts`.
+There are no releases yet. On Windows, build it with Swift 6.4, where `swift build -c release` builds only it
+and the libraries it uses (see [Continuous integration](development.md#continuous-integration)
+for the toolset CI uses there).
 
 VMs live in `~/.paddock/vms` and restore images in `~/.paddock/cache/ipsw`. Set
 `PADDOCK_HOME` to use another directory. A VM that is running is locked, so it can't be cloned
