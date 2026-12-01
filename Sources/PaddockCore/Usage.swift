@@ -78,18 +78,28 @@ public final class UsageSampler: @unchecked Sendable {
         return pressure(level: level)
     }
 
+    /// Summed over the processors, not from host_statistics: macOS rate-limits that for apps outside
+    /// the OS, and answers calls past the limit, from any such app, with its last answer, so two
+    /// samples could read the same ticks.
     private static func hostTicks() -> (busy: UInt64, total: UInt64)? {
-        var info = host_cpu_load_info()
-        var count = mach_msg_type_number_t(MemoryLayout<host_cpu_load_info>.stride / MemoryLayout<integer_t>.stride)
-        let result = withUnsafeMutablePointer(to: &info) {
-            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
-                host_statistics(mach_host_self(), HOST_CPU_LOAD_INFO, $0, &count)
-            }
+        var processors: natural_t = 0
+        var info: processor_info_array_t?
+        var count: mach_msg_type_number_t = 0
+        guard host_processor_info(mach_host_self(), PROCESSOR_CPU_LOAD_INFO, &processors, &info, &count) == KERN_SUCCESS,
+              let info else { return nil }
+        defer {
+            vm_deallocate(mach_task_self_, vm_address_t(bitPattern: info), vm_size_t(count) * vm_size_t(MemoryLayout<integer_t>.stride))
         }
-        guard result == KERN_SUCCESS else { return nil }
-        let ticks = info.cpu_ticks
-        let busy = UInt64(ticks.0) + UInt64(ticks.1) + UInt64(ticks.3)  // user, system, nice
-        return (busy, busy + UInt64(ticks.2))                             // and idle
+        var busy: UInt64 = 0
+        var idle: UInt64 = 0
+        for processor in 0..<Int(processors) {
+            func ticks(_ state: Int32) -> UInt64 {
+                UInt64(UInt32(bitPattern: info[processor * Int(CPU_STATE_MAX) + Int(state)]))
+            }
+            busy += ticks(CPU_STATE_USER) + ticks(CPU_STATE_SYSTEM) + ticks(CPU_STATE_NICE)
+            idle += ticks(CPU_STATE_IDLE)
+        }
+        return (busy, busy + idle)
     }
 
     /// Bytes in use, as Activity Monitor's Memory Used counts them.
