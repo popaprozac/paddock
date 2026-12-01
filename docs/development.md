@@ -23,7 +23,11 @@ unsigned binary. Pass `debug` for a debug build. Run the tests with `swift test`
 
 The executables share two Swift libraries. `PaddockClient` holds what crosses the wire and the
 client's side of the pool link: serve's requests and answers, the control plane's messages,
-tokens and saved identities, enrolling, and the link itself. It builds off Apple too, for the
+tokens and saved identities, enrolling, and the link itself. It also holds how the CLI and the
+menu bar app reach serve: `ServeClient`, through the pool or, on a Mac, to its own serve's
+socket, and `StatusWatcher` for what `top` and the app show; and what the client commands work
+out before sending, such as `KeyInput`'s key codes, macOS's virtual key codes written as numbers,
+and `GuestCopy`'s commands in the guest. It builds off Apple too, for the
 Linux and Windows client, with swift-crypto there in place of CryptoKit. The link trusts only
 the pool's CA, which each OS does its own way, so `ControlTransport` has one implementation per
 OS behind `LinkSocket`: URLSession with `PinnedTrust` on macOS; SwiftNIO on Linux, where
@@ -32,10 +36,7 @@ WinHTTP's own checks off and the certificate checked against a chain engine whos
 the pool's CA. On Windows the saved identity's folder and files take the user profile's
 permissions (the user, SYSTEM and Administrators), since POSIX modes don't apply there. Off macOS
 the package declares only `PaddockClient` and its tests, so `swift build` and `swift test` there
-build those alone.
-`PaddockCore` holds
-the rest: the VMs, serve's machinery, and how the CLI and the menu bar app reach serve
-(`ServeClient`, and `StatusWatcher` for what `top` and the app show). It re-exports
+build those alone. `PaddockCore` holds the rest: the VMs and serve's machinery. It re-exports
 `PaddockClient`. Keep code that a client needs, and that runs anywhere, in `PaddockClient`.
 
 `PoolLinkTests` log in to a real control plane, and run when `PADDOCK_CONTROL` names a

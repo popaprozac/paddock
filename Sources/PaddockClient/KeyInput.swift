@@ -1,8 +1,8 @@
-import Carbon.HIToolbox
-
 /// One key press for a VM's virtual keyboard: a hardware key code on a US ANSI keyboard, with the
 /// modifier keys held while it is pressed. The guest turns key codes into characters with its own
-/// keyboard layout, so text comes out as typed only when the guest uses a US layout.
+/// keyboard layout, so text comes out as typed only when the guest uses a US layout. Key codes are
+/// macOS's virtual key codes, Carbon's kVK_ constants, written as numbers so this builds off the
+/// Mac; KeyInputTests checks them against Carbon's.
 public struct KeyStroke: Equatable, Sendable {
     public enum Modifier: String, CaseIterable, Sendable {
         case shift, control, option, command
@@ -64,35 +64,35 @@ public enum KeyInput {
     /// when a modifier goes down or up. Nil for any other key.
     public static func modifier(forKeyCode code: Int) -> KeyStroke.Modifier? {
         switch code {
-        case kVK_Shift, kVK_RightShift: .shift
-        case kVK_Control, kVK_RightControl: .control
-        case kVK_Option, kVK_RightOption: .option
-        case kVK_Command, kVK_RightCommand: .command
+        case 0x38, 0x3C: .shift  // left and right
+        case 0x3B, 0x3E: .control
+        case 0x3A, 0x3D: .option
+        case 0x37, 0x36: .command
         default: nil
         }
     }
 
     /// Keys that type no character, by name.
     public static let namedKeys: [String: Int] = [
-        "return": kVK_Return, "enter": kVK_Return, "tab": kVK_Tab, "space": kVK_Space,
-        "delete": kVK_Delete, "backspace": kVK_Delete, "forwarddelete": kVK_ForwardDelete,
-        "escape": kVK_Escape, "esc": kVK_Escape,
-        "left": kVK_LeftArrow, "right": kVK_RightArrow, "up": kVK_UpArrow, "down": kVK_DownArrow,
-        "home": kVK_Home, "end": kVK_End, "pageup": kVK_PageUp, "pagedown": kVK_PageDown,
-        "f1": kVK_F1, "f2": kVK_F2, "f3": kVK_F3, "f4": kVK_F4, "f5": kVK_F5, "f6": kVK_F6,
-        "f7": kVK_F7, "f8": kVK_F8, "f9": kVK_F9, "f10": kVK_F10, "f11": kVK_F11, "f12": kVK_F12,
+        "return": 0x24, "enter": 0x24, "tab": 0x30, "space": 0x31,
+        "delete": 0x33, "backspace": 0x33, "forwarddelete": 0x75,
+        "escape": 0x35, "esc": 0x35,
+        "left": 0x7B, "right": 0x7C, "up": 0x7E, "down": 0x7D,
+        "home": 0x73, "end": 0x77, "pageup": 0x74, "pagedown": 0x79,
+        "f1": 0x7A, "f2": 0x78, "f3": 0x63, "f4": 0x76, "f5": 0x60, "f6": 0x61,
+        "f7": 0x62, "f8": 0x64, "f9": 0x65, "f10": 0x6D, "f11": 0x67, "f12": 0x6F,
     ]
 
     /// Every character a US ANSI keyboard types, with the key and whether Shift is held.
     static let characters: [Character: KeyStroke] = {
         var table: [Character: KeyStroke] = [:]
         let letters: [(Character, Int)] = [
-            ("a", kVK_ANSI_A), ("b", kVK_ANSI_B), ("c", kVK_ANSI_C), ("d", kVK_ANSI_D), ("e", kVK_ANSI_E),
-            ("f", kVK_ANSI_F), ("g", kVK_ANSI_G), ("h", kVK_ANSI_H), ("i", kVK_ANSI_I), ("j", kVK_ANSI_J),
-            ("k", kVK_ANSI_K), ("l", kVK_ANSI_L), ("m", kVK_ANSI_M), ("n", kVK_ANSI_N), ("o", kVK_ANSI_O),
-            ("p", kVK_ANSI_P), ("q", kVK_ANSI_Q), ("r", kVK_ANSI_R), ("s", kVK_ANSI_S), ("t", kVK_ANSI_T),
-            ("u", kVK_ANSI_U), ("v", kVK_ANSI_V), ("w", kVK_ANSI_W), ("x", kVK_ANSI_X), ("y", kVK_ANSI_Y),
-            ("z", kVK_ANSI_Z),
+            ("a", 0x00), ("b", 0x0B), ("c", 0x08), ("d", 0x02), ("e", 0x0E),
+            ("f", 0x03), ("g", 0x05), ("h", 0x04), ("i", 0x22), ("j", 0x26),
+            ("k", 0x28), ("l", 0x25), ("m", 0x2E), ("n", 0x2D), ("o", 0x1F),
+            ("p", 0x23), ("q", 0x0C), ("r", 0x0F), ("s", 0x01), ("t", 0x11),
+            ("u", 0x20), ("v", 0x09), ("w", 0x0D), ("x", 0x07), ("y", 0x10),
+            ("z", 0x06),
         ]
         for (letter, code) in letters {
             table[letter] = KeyStroke(code)
@@ -100,20 +100,20 @@ public enum KeyInput {
         }
         // Each key with its character, then the character Shift gives it.
         let keys: [(Int, Character, Character)] = [
-            (kVK_ANSI_1, "1", "!"), (kVK_ANSI_2, "2", "@"), (kVK_ANSI_3, "3", "#"), (kVK_ANSI_4, "4", "$"),
-            (kVK_ANSI_5, "5", "%"), (kVK_ANSI_6, "6", "^"), (kVK_ANSI_7, "7", "&"), (kVK_ANSI_8, "8", "*"),
-            (kVK_ANSI_9, "9", "("), (kVK_ANSI_0, "0", ")"), (kVK_ANSI_Minus, "-", "_"), (kVK_ANSI_Equal, "=", "+"),
-            (kVK_ANSI_LeftBracket, "[", "{"), (kVK_ANSI_RightBracket, "]", "}"), (kVK_ANSI_Backslash, "\\", "|"),
-            (kVK_ANSI_Semicolon, ";", ":"), (kVK_ANSI_Quote, "'", "\""), (kVK_ANSI_Comma, ",", "<"),
-            (kVK_ANSI_Period, ".", ">"), (kVK_ANSI_Slash, "/", "?"), (kVK_ANSI_Grave, "`", "~"),
+            (0x12, "1", "!"), (0x13, "2", "@"), (0x14, "3", "#"), (0x15, "4", "$"),
+            (0x17, "5", "%"), (0x16, "6", "^"), (0x1A, "7", "&"), (0x1C, "8", "*"),
+            (0x19, "9", "("), (0x1D, "0", ")"), (0x1B, "-", "_"), (0x18, "=", "+"),
+            (0x21, "[", "{"), (0x1E, "]", "}"), (0x2A, "\\", "|"),
+            (0x29, ";", ":"), (0x27, "'", "\""), (0x2B, ",", "<"),
+            (0x2F, ".", ">"), (0x2C, "/", "?"), (0x32, "`", "~"),
         ]
         for (code, plain, shifted) in keys {
             table[plain] = KeyStroke(code)
             table[shifted] = KeyStroke(code, [.shift])
         }
-        table[" "] = KeyStroke(kVK_Space)
-        table["\t"] = KeyStroke(kVK_Tab)
-        table["\n"] = KeyStroke(kVK_Return)
+        table[" "] = KeyStroke(0x31)
+        table["\t"] = KeyStroke(0x30)
+        table["\n"] = KeyStroke(0x24)
         return table
     }()
 }
