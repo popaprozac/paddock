@@ -334,39 +334,14 @@ public struct ControlIdentity: Equatable, Sendable {
         try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
     }
 
-#if os(Windows)
-    /// A file's path as Windows spells it.
-    private static func path(of url: URL) -> String {
-        url.withUnsafeFileSystemRepresentation { String(cString: $0!) }
-    }
-#endif
-
     /// Writes through a temporary file, created 0600 off Windows, so the data is never readable by
     /// others, even for a moment, and a crash never leaves half a file.
     private static func writePrivate(_ data: Data, to url: URL) throws {
-        let temporary = url.deletingLastPathComponent().appendingPathComponent(".\(url.lastPathComponent).\(UUID().uuidString)")
 #if os(Windows)
-        // A plain write, as POSIX modes don't apply here: the file takes the folder's permissions.
-        // createFile's atomic write makes and renames a temporary file of its own, which failed now
-        // and then in CI without saying why; the move below is the one step that has to be atomic.
-        do {
-            try data.write(to: temporary, options: .withoutOverwriting)
-        } catch {
-            try? FileManager.default.removeItem(at: temporary)
-            throw PaddockError("can't write \(url.path): \(error.localizedDescription)")
-        }
-        // MoveFileEx: the C library's rename on Windows won't replace a file, as logging in again must.
-        let moved = path(of: temporary).withCString(encodedAs: UTF16.self) { from in
-            path(of: url).withCString(encodedAs: UTF16.self) { to in
-                MoveFileExW(from, to, DWORD(MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
-            }
-        }
-        guard moved else {
-            let code = GetLastError()
-            try? FileManager.default.removeItem(at: temporary)
-            throw PaddockError("can't write \(url.path): Windows error \(code)")
-        }
+        // POSIX modes don't apply here: the file takes the folder's permissions.
+        try replaceFile(at: url, with: data)
 #else
+        let temporary = url.deletingLastPathComponent().appendingPathComponent(".\(url.lastPathComponent).\(UUID().uuidString)")
         guard FileManager.default.createFile(atPath: temporary.path, contents: data, attributes: [.posixPermissions: 0o600]) else {
             throw PaddockError("can't write \(url.path)")
         }
@@ -379,6 +354,36 @@ public struct ControlIdentity: Equatable, Sendable {
 #endif
     }
 }
+
+#if os(Windows)
+/// Writes `data` at `url` through a temporary file next to it, which MoveFileEx puts in its place,
+/// so a crash never leaves half a file. Foundation's atomic write makes and renames a temporary
+/// file of its own, which failed now and then in CI without saying why.
+func replaceFile(at url: URL, with data: Data) throws {
+    let temporary = url.deletingLastPathComponent().appendingPathComponent(".\(url.lastPathComponent).\(UUID().uuidString)")
+    do {
+        try data.write(to: temporary, options: .withoutOverwriting)
+    } catch {
+        try? FileManager.default.removeItem(at: temporary)
+        throw PaddockError("can't write \(url.path): \(error.localizedDescription)")
+    }
+    // A file's path as Windows spells it.
+    func path(of url: URL) -> String {
+        url.withUnsafeFileSystemRepresentation { String(cString: $0!) }
+    }
+    // MoveFileEx: the C library's rename on Windows won't replace a file.
+    let moved = path(of: temporary).withCString(encodedAs: UTF16.self) { from in
+        path(of: url).withCString(encodedAs: UTF16.self) { to in
+            MoveFileExW(from, to, DWORD(MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+        }
+    }
+    guard moved else {
+        let code = GetLastError()
+        try? FileManager.default.removeItem(at: temporary)
+        throw PaddockError("can't write \(url.path): Windows error \(code)")
+    }
+}
+#endif
 
 extension Data {
     /// Decodes base64url without padding, as Go's RawURLEncoding writes it.
