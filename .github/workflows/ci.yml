@@ -13,6 +13,8 @@ jobs:
     # paddock calls macOS 27 APIs (guest provisioning), so it builds only with Xcode 27's SDK.
     # GitHub's runners are VMs themselves and can't start VMs: this runs the unit tests only.
     runs-on: xcode-27
+    # It takes 3 to 5 minutes. A hang fails here, with its log, rather than after GitHub's 6 hours.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with:
@@ -43,6 +45,7 @@ jobs:
     # package declares only it and its tests off macOS, so these build and test those alone.
     runs-on: ubuntu-24.04-arm
     container: swift:6.4.3-resolute
+    timeout-minutes: 20  # it takes about 3; as in the swift job
     steps:
       - uses: actions/checkout@v7
         with:
