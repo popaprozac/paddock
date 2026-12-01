@@ -5,6 +5,9 @@ import CryptoKit
 @preconcurrency import Crypto
 #endif
 import Foundation
+#if os(Windows)
+import WinSDK
+#endif
 
 /// The link between `paddock serve` and paddock-control, the control plane: what a Mac sends and
 /// checks, matching paddock-control's Go side. A Mac joins once with a join token, which pins the
@@ -321,6 +324,13 @@ public struct ControlIdentity: Equatable, Sendable {
         try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
     }
 
+#if os(Windows)
+    /// A file's path as Windows spells it.
+    private static func path(of url: URL) -> String {
+        url.withUnsafeFileSystemRepresentation { String(cString: $0!) }
+    }
+#endif
+
     /// Writes through a temporary file created 0600, so the data is never readable by others,
     /// even for a moment, and a crash never leaves half a file.
     private static func writePrivate(_ data: Data, to url: URL) throws {
@@ -328,12 +338,26 @@ public struct ControlIdentity: Equatable, Sendable {
         guard FileManager.default.createFile(atPath: temporary.path, contents: data, attributes: [.posixPermissions: 0o600]) else {
             throw PaddockError("can't write \(url.path)")
         }
+#if os(Windows)
+        // MoveFileEx: the C library's rename on Windows won't replace a file, as logging in again must.
+        let moved = path(of: temporary).withCString(encodedAs: UTF16.self) { from in
+            path(of: url).withCString(encodedAs: UTF16.self) { to in
+                MoveFileExW(from, to, DWORD(MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+            }
+        }
+        guard moved else {
+            let code = GetLastError()
+            try? FileManager.default.removeItem(at: temporary)
+            throw PaddockError("can't write \(url.path): Windows error \(code)")
+        }
+#else
         // rename(2), not FileManager's replace, which can carry the old file's permissions over.
         guard rename(temporary.path, url.path) == 0 else {
             let reason = String(cString: strerror(errno))
             try? FileManager.default.removeItem(at: temporary)
             throw PaddockError("can't write \(url.path): \(reason)")
         }
+#endif
     }
 }
 

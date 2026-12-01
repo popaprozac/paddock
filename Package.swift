@@ -17,8 +17,18 @@ let nio: [Target.Dependency] = [
 var targets: [Target] = [
     .target(
         name: "PaddockClient",
-        dependencies: [.product(name: "Crypto", package: "swift-crypto", condition: .when(platforms: [.linux, .windows]))] + nio
+        dependencies: [
+            .product(name: "Crypto", package: "swift-crypto", condition: .when(platforms: [.linux, .windows])),
+            .target(name: "CWinHTTP", condition: .when(platforms: [.windows])),
+        ] + nio,
+        linkerSettings: [
+            .linkedLibrary("winhttp", .when(platforms: [.windows])),
+            .linkedLibrary("crypt32", .when(platforms: [.windows])),
+        ]
     ),
+    // WinHTTP's header for PaddockClient's link on Windows, which Swift's WinSDK module leaves out;
+    // it builds to nothing elsewhere.
+    .target(name: "CWinHTTP"),
     .testTarget(
         name: "PaddockClientTests",
         dependencies: ["PaddockClient", .product(name: "Crypto", package: "swift-crypto", condition: .when(platforms: [.linux, .windows]))]
