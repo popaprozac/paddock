@@ -35,6 +35,7 @@ public enum ServeClient {
         if let identity = try PoolRoute.identity(local: local) {
             return try PoolRoute.stream(request, image: image, as: identity, onResponse: onResponse)
         }
+        #if canImport(Darwin)
         var request = request
         request.image = request.image ?? image
         let line = String(decoding: try JSONEncoder().encode(request), as: UTF8.self)
@@ -47,5 +48,8 @@ public enum ServeClient {
             }
             return try onResponse(response)
         }
+        #else
+        throw PaddockError("paddock serve runs only on a Mac; log in to a control plane to use its pool: paddock login <url> <token>")
+        #endif
     }
 }
