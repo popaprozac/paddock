@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import PaddockCore
+@testable import PaddockClient
 
 @Suite struct GuestCopyTests {
     @Test func splitsAVMPathAtItsFirstColon() {
@@ -34,7 +34,8 @@ import Testing
         #expect(GuestCopy.moveIn("cp-1", to: "", name: "a.txt", windows: true).contains(#"".\a.txt""#))
     }
 
-    /// The POSIX scripts, run in this Mac's sh with a home of their own, as the guest's would be.
+    #if !os(Windows)
+    /// The POSIX scripts, run in this computer's sh with a home of their own, as the guest's would be.
     @Test func movesFilesInAndOutAsScpDoes() throws {
         let home = try TemporaryDirectory()
         let staging = home.url.appendingPathComponent("paddock")
@@ -85,4 +86,5 @@ import Testing
         let (status, output) = try run(GuestCopy.stageOut("a folder", as: GuestCopy.stagingName(), windows: false))
         #expect(status != 0 && output.contains("is a folder"))
     }
+    #endif
 }

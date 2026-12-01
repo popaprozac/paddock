@@ -2,6 +2,8 @@ import Foundation
 
 /// A request to `paddock serve`, sent as one line of JSON over its socket.
 public struct ServeRequest: Codable, Sendable {
+    public static let defaultLease = 3600  // seconds a VM handed out may go unused, when acquire gives no idle
+
     public var op: String  // "acquire", "release", "renew", "exec", "task", "put", "get", "screenshot", "axtree", "input", "status", "show" or "hide"
     public var vm: String?
     public var command: String?
@@ -19,7 +21,7 @@ public struct ServeRequest: Codable, Sendable {
     public var force: Bool?   // leave: hand back the VMs the pool holds here, rather than refuse
     public var offering: Bool?  // offer: whether this Mac hands out VMs
     public var pool: Bool?    // acquire: set by this Mac's link to the control plane, so leave knows the pool's VMs
-    public var idle: Int?     // acquire: seconds the VM may go unused before it lapses; an hour if nil
+    public var idle: Int?     // acquire: seconds the VM may go unused before it lapses; defaultLease if nil
     public var image: String?  // acquire: the golden image to clone, when serve has more than one
 
     public init(

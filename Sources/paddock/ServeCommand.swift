@@ -118,7 +118,7 @@ final class Slot {
     var warmAddress: String? { didSet { noteState() } }  // set once the current VM's agent answers
     var assigned = false { didSet { noteState() } }      // the current VM has been handed out
     var heldByPool = false  // handed out through the control plane, not on this Mac
-    private(set) var lease = WarmPool.defaultLease  // seconds the VM handed out may go unused before it lapses
+    private(set) var lease = ServeRequest.defaultLease  // seconds the VM handed out may go unused before it lapses
     private var lastUse = ContinuousClock.now
     private var running: [Running] = []  // requests for the VM handed out, which keep it in use until they end
     private struct Running { weak var responder: Responder? }
@@ -231,7 +231,6 @@ final class WarmPool {
     private var offering = true
     private var leaving = false  // between paddock leave and the link closing
     private static let notOffering = "this Mac isn't offering VMs: paddock offer on"
-    nonisolated static let defaultLease = 3600  // seconds a VM handed out may go unused
     private var lapses: [(vm: String, why: String)] = []  // the last VMs that lapsed, for their holders' next requests
 
     private let images: [String]  // in the order given, which goes first when room is short
@@ -324,7 +323,7 @@ final class WarmPool {
     /// This Mac and its slots as `paddock top` shows them, from the last sample.
     private func status() -> MacStatus {
         let now = ContinuousClock.now
-        return MacStatus(name: ControlClient.computerName, image: images.count == 1 ? images[0] : nil, online: true, usage: usage?.mac,
+        return MacStatus(name: ControlLink.computerName, image: images.count == 1 ? images[0] : nil, online: true, usage: usage?.mac,
                          slots: slots.map { slot in
                              var report = report(of: slot)
                              report.age = Int((now - slot.stateSince).components.seconds)
@@ -534,7 +533,7 @@ final class WarmPool {
             if reasons.count == ofImage.count {
                 return responder.finish(ServeResponse(error: reasons.joined(separator: "; ")).line)
             }
-            let lease = request?.idle ?? Self.defaultLease
+            let lease = request?.idle ?? ServeRequest.defaultLease
             guard lease > 0 else {
                 return responder.finish(ServeResponse(error: "idle is a time of a second or more, such as 30m or 4h").line)
             }
