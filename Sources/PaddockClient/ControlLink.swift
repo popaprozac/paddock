@@ -341,14 +341,20 @@ public struct ControlIdentity: Equatable, Sendable {
     }
 #endif
 
-    /// Writes through a temporary file created 0600, so the data is never readable by others,
-    /// even for a moment, and a crash never leaves half a file.
+    /// Writes through a temporary file, created 0600 off Windows, so the data is never readable by
+    /// others, even for a moment, and a crash never leaves half a file.
     private static func writePrivate(_ data: Data, to url: URL) throws {
         let temporary = url.deletingLastPathComponent().appendingPathComponent(".\(url.lastPathComponent).\(UUID().uuidString)")
-        guard FileManager.default.createFile(atPath: temporary.path, contents: data, attributes: [.posixPermissions: 0o600]) else {
-            throw PaddockError("can't write \(url.path)")
-        }
 #if os(Windows)
+        // A plain write, as POSIX modes don't apply here: the file takes the folder's permissions.
+        // createFile's atomic write makes and renames a temporary file of its own, which failed now
+        // and then in CI without saying why; the move below is the one step that has to be atomic.
+        do {
+            try data.write(to: temporary, options: .withoutOverwriting)
+        } catch {
+            try? FileManager.default.removeItem(at: temporary)
+            throw PaddockError("can't write \(url.path): \(error.localizedDescription)")
+        }
         // MoveFileEx: the C library's rename on Windows won't replace a file, as logging in again must.
         let moved = path(of: temporary).withCString(encodedAs: UTF16.self) { from in
             path(of: url).withCString(encodedAs: UTF16.self) { to in
@@ -361,6 +367,9 @@ public struct ControlIdentity: Equatable, Sendable {
             throw PaddockError("can't write \(url.path): Windows error \(code)")
         }
 #else
+        guard FileManager.default.createFile(atPath: temporary.path, contents: data, attributes: [.posixPermissions: 0o600]) else {
+            throw PaddockError("can't write \(url.path)")
+        }
         // rename(2), not FileManager's replace, which can carry the old file's permissions over.
         guard rename(temporary.path, url.path) == 0 else {
             let reason = String(cString: strerror(errno))
