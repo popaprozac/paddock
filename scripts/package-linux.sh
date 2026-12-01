@@ -12,9 +12,11 @@ sdk=swift-6.4.3-RELEASE_static-linux-0.1.0
 sdk_url=https://download.swift.org/swift-6.4.3-release/static-sdk/swift-6.4.3-RELEASE/$sdk.artifactbundle.tar.gz
 sdk_checksum=529e6982974de78793c8348c1459105a772f54b464a51edf074e5b9c4bfe7c73  # from swift.org/install/linux
 # The SDK carries no license files, so the notices it needs are in scripts/notices: musl's, for
-# the musl it's built on, and ICU's, for the ICU in its Foundation (swift-foundation-icu's
-# uvernum.h at the same Swift release). Change them with the SDK.
+# the musl it's built on; musl-fts's, the fts(3) it adds to musl (resources/fts/VERSION in
+# swift-docker's swift-ci/sdks/static-linux); and ICU's, for the ICU in its Foundation
+# (swift-foundation-icu's uvernum.h at the same Swift release). Change them with the SDK.
 musl_version=1.2.5
+musl_fts_version=1.2.7
 icu_version=76.1
 
 archs=("$@")
@@ -40,13 +42,14 @@ version="$(sed -n 's/^public let paddockVersion = "\(.*\)"$/\1/p' Sources/Paddoc
 
 swift sdk list | grep -qx "$sdk" || swift sdk install "$sdk_url" --checksum "$sdk_checksum"
 
-# Which notice a static library the link took code from needs: musl's or ICU's, or none, for
-# Swift's runtime and Foundation (Apache 2.0 with the runtime library exception), LLVM's C++
-# runtime (Apache 2.0 with the LLVM exception) and zlib, whose licenses ask for none in a binary.
-# A library this doesn't know stops the script, so a new one can't ship without its notice.
+# Which notice a static library the link took code from needs: musl's, musl-fts's or ICU's, or
+# none, for Swift's runtime and Foundation (Apache 2.0 with the runtime library exception), LLVM's
+# C++ runtime (Apache 2.0 with the LLVM exception) and zlib, whose licenses ask for none in a
+# binary. A library this doesn't know stops the script, so a new one can't ship without its notice.
 notice_for() {
   case "$(basename "$1")" in
     libc.a|libm.a|libpthread.a|librt.a|libdl.a|libutil.a|libresolv.a|libcrypt.a|libxnet.a) echo musl ;;
+    libfts.a) echo musl-fts ;;
     lib_FoundationICU.a) echo icu ;;
     libswift*.a|libFoundation*.a|lib_Foundation*.a|libdispatch.a|libBlocksRuntime.a) echo none ;;
     libc++.a|libc++abi.a|libunwind.a|libclang_rt.*.a) echo none ;;
@@ -94,6 +97,9 @@ notices() {  # <the notices the SDK's libraries need>...
       musl)
         printf '\n\n==== musl %s (https://musl.libc.org), the C library, from Swift'"'"'s static Linux SDK\n' "$musl_version"
         include scripts/notices/musl-$musl_version-COPYRIGHT "musl/COPYRIGHT" ;;
+      musl-fts)
+        printf '\n\n==== musl-fts %s (https://github.com/void-linux/musl-fts), fts(3) from NetBSD, from Swift'"'"'s static Linux SDK\n' "$musl_fts_version"
+        include scripts/notices/musl-fts-$musl_fts_version-COPYRIGHT "musl-fts/COPYRIGHT" ;;
       icu)
         printf '\n\n==== ICU %s (https://icu.unicode.org), in Foundation, from Swift'"'"'s static Linux SDK\n' "$icu_version"
         include scripts/notices/icu-$icu_version-LICENSE "icu/LICENSE" ;;
@@ -123,17 +129,21 @@ for arch in "${archs[@]}"; do
     exit 1
   fi
   [[ -s "$linked" ]] || { echo "error: no link record at $linked: delete $bin and run this again" >&2; exit 1; }
-  needs=()
+  needs=() unknown=()
   while read -r library; do
     need="$(notice_for "$library")"
-    echo "  linked: $library ($need)" >&2
+    echo "  linked: ${library#"$sdk_root"/} ($need)" >&2
     case "$need" in
-      unknown) echo "error: no notice is known for $library: add it to notice_for" >&2; exit 1 ;;
+      unknown) unknown+=("$library") ;;
       none) ;;
       *) [[ " ${needs[*]-} " == *" $need "* ]] || needs+=("$need") ;;
     esac
   done < <(awk -F'\t' 'NR > 1 { sub(/\(.*$/, "", $2); print $2 }' "$linked" | sort -u |
              grep -v -e "^$root/.build/" -e '^\.build/')  # the packages' own, whose notices come from their checkouts
+  if [[ ${#unknown[@]} -gt 0 ]]; then
+    printf 'error: no notice is known for %s: add it to notice_for\n' "${unknown[@]}" >&2
+    exit 1
+  fi
   [[ " ${needs[*]-} " == *" musl "* ]] || { echo "error: the link record shows no musl, so it can't be read right" >&2; exit 1; }
 
   name="paddock-$version-linux-$arch"

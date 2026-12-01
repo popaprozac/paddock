@@ -103,12 +103,13 @@ if it's missing, checked against the checksum swift.org publishes. Each binary g
 `paddock-<version>-linux-<arch>.tar.gz`, in `.build/package` or `PACKAGE_DIR`, with paddock's
 license and `THIRD-PARTY-NOTICES.txt`: the license and notice files of each package it's built
 with, the Mac-only ones left out, and the notices of the SDK's libraries that ask for one. The
-SDK carries no license files, so those are in `scripts/notices`: musl's and ICU's, the ICU in
-Foundation. The link writes lld's record of what it took from each static library
-(`--why-extract`, beside the binary), and the script sorts each library by its license: musl's
-and ICU's need their notice; Swift's runtime and Foundation, LLVM's C++ runtime and zlib have
-licenses that ask for none in a binary. A library it doesn't know stops it, so a new one in a
-later SDK can't ship without its notice. The script also checks that the binary asks for no
+SDK carries no license files, so those are in `scripts/notices`: musl's; musl-fts's, the fts(3)
+the SDK adds to musl; and ICU's, the ICU in Foundation. The link writes lld's record of what it
+took from each static library (`--why-extract`, beside the binary), and the script sorts each
+library by its license: musl's, musl-fts's and ICU's need their notice; Swift's runtime and
+Foundation, LLVM's C++ runtime and zlib have licenses that ask for none in a binary. Libraries
+it doesn't know stop it, all named, so a new one in a later SDK can't ship without its notice.
+The script also checks that the binary asks for no
 program interpreter and, built for this machine's architecture, that it prints its version, and
 prints each tarball's SHA-256.
 
@@ -117,9 +118,10 @@ scripts/package-linux.sh            # both architectures
 scripts/package-linux.sh aarch64    # one
 ```
 
-The SDK's name, URL and checksum are at the top of the script, with the musl and ICU versions
-its notices are for; change them together, from swift.org's install page, with the Swift
-version CI uses. The script checks the SDK's musl version; ICU's is in swift-foundation-icu's
+The SDK's name, URL and checksum are at the top of the script, with the musl, musl-fts and ICU
+versions its notices are for; change them together, from swift.org's install page, with the
+Swift version CI uses. The script checks the SDK's musl version; musl-fts's is in swift-docker's
+`swift-ci/sdks/static-linux/resources/fts/VERSION`, and ICU's in swift-foundation-icu's
 `uvernum.h` at the same Swift release.
 
 ## Continuous integration
