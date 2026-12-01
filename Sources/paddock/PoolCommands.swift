@@ -31,7 +31,7 @@ struct Login: AsyncParsableCommand {
         let folder = ControlIdentity.folder(in: PaddockHome.fromEnvironment(), for: .client)
         try ControlIdentity.checkCanSave(to: folder)
         let identity = try await ControlEnrollment.join(url, token: parsed, as: .client,
-                                                        name: "\(NSUserName()) on \(ControlClient.computerName)")
+                                                        name: "\(NSUserName()) on \(ControlLink.computerName)")
         try identity.save(to: folder)
         let hosts = try await Pool.hosts(identity)
         let online = hosts.filter(\.online).count

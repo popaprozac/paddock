@@ -256,7 +256,7 @@ struct Renew: ParsableCommand {
 
     func run() throws {
         let response = try ServeClient.send(ServeRequest(op: "renew", vm: vm), local: target.local)
-        print("Renewed '\(vm)': it goes back after \(DurationFormat.lease(response.idle ?? WarmPool.defaultLease)) unused")
+        print("Renewed '\(vm)': it goes back after \(DurationFormat.lease(response.idle ?? ServeRequest.defaultLease)) unused")
     }
 }
 

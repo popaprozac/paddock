@@ -15,7 +15,7 @@ extension ControlEnrollment {
                     + "'paddock-control join-token'")
             }
             try ControlIdentity.checkCanSave(to: folder)
-            let joined = try await join(url, token: parsed, as: .host, name: ControlClient.computerName)
+            let joined = try await join(url, token: parsed, as: .host, name: ControlLink.computerName)
             try joined.save(to: folder)
             print("Joined the control plane at \(url.absoluteString) as \(joined.id)")
             return joined
@@ -61,11 +61,6 @@ final class ControlClient {
         self.diskFree = diskFree
         self.status = status
         self.onRequest = onRequest
-    }
-
-    /// The name the Mac goes by for people: its computer name, as in Sharing settings.
-    nonisolated static var computerName: String {
-        ControlLink.hostName(Host.current().localizedName ?? ProcessInfo.processInfo.hostName)
     }
 
     func start() {
@@ -177,7 +172,7 @@ final class ControlClient {
         let version = ProcessInfo.processInfo.operatingSystemVersion
         // image, as before several: a control plane that reads only it places nothing on a Mac of several.
         var hello = ControlLink.Message(
-            type: "hello", name: Self.computerName, version: Paddock.configuration.version,
+            type: "hello", name: ControlLink.computerName, version: Paddock.configuration.version,
             macos: "\(version.majorVersion).\(version.minorVersion).\(version.patchVersion)",
             image: images.count == 1 ? images[0] : nil,
             cpus: ProcessInfo.processInfo.activeProcessorCount, memory: ProcessInfo.processInfo.physicalMemory)

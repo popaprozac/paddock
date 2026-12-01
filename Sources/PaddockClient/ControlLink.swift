@@ -241,6 +241,16 @@ public enum ControlLink {
         let trimmed = printable.trimmingCharacters(in: .whitespaces)
         return trimmed.isEmpty ? "Mac" : String(trimmed.prefix(64))
     }
+
+    /// The name this computer goes by for people: a Mac's computer name, as in Sharing settings;
+    /// elsewhere, its host name.
+    public static var computerName: String {
+        #if os(macOS)
+        hostName(Host.current().localizedName ?? ProcessInfo.processInfo.hostName)
+        #else
+        hostName(ProcessInfo.processInfo.hostName)
+        #endif
+    }
 }
 
 /// What a Mac (a host) or a CLI (a client) keeps once it joins a control plane: where it is, the ID
