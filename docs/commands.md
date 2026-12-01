@@ -47,8 +47,12 @@ plane; without one, they say so. The login is kept in the paddock home, `~/.padd
 `PADDOCK_HOME`, as on a Mac. On Linux, `scripts/package-linux.sh` builds it as a static binary
 for each architecture, which runs on any Linux with nothing else installed, packed with its
 licenses as `paddock-<version>-linux-<arch>.tar.gz` (see [Packages](development.md#packages));
-CI builds both on every pull request and push to `main` and keeps them with the run. There are no
-releases yet. On Windows, build it with Swift 6.4, where `swift build -c release` builds only it
+CI builds both on every pull request and push to `main` and keeps them with the run. That binary
+looks up the control plane's name with musl, which reads `/etc/hosts` and the DNS servers in
+`/etc/resolv.conf` but not `nsswitch.conf`, so a `.local` name that only mDNS answers, as through
+avahi and nss-mdns, doesn't resolve, and `login` stops with a DNS error. Log in by the control
+plane's address, by a DNS name such as its Tailscale MagicDNS name, or by a name in `/etc/hosts`.
+There are no releases yet. On Windows, build it with Swift 6.4, where `swift build -c release` builds only it
 and the libraries it uses (see [Continuous integration](development.md#continuous-integration)
 for the toolset CI uses there).
 
