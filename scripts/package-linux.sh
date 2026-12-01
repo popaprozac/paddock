@@ -90,7 +90,7 @@ for arch in "${archs[@]}"; do
     exit 1
   fi
 
-  sdk_root="$(swift sdk configuration show "$sdk" "$triple" | sed -n 's/^sdkRootPath: //p')"
+  sdk_root="$(swift sdk configure --show-configuration "$sdk" "$triple" | sed -n 's/^sdkRootPath: //p')"
   bundle="${sdk_root%%"$sdk.artifactbundle"*}$sdk.artifactbundle"
   [[ -d "$bundle" ]] || { echo "error: can't find the SDK's bundle from its root, $sdk_root" >&2; exit 1; }
 
