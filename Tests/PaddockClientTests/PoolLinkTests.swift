@@ -123,7 +123,7 @@ final class ControlPlane: @unchecked Sendable {
     }
 
     /// A folder's path as this OS spells it, for a command's arguments.
-    private static func path(_ url: URL) -> String {
+    static func path(_ url: URL) -> String {
         url.withUnsafeFileSystemRepresentation { String(cString: $0!) }
     }
 }

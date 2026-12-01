@@ -55,7 +55,11 @@ public enum PoolRoute {
                         throw PaddockError("unreadable answer from the pool: \(text.prefix(200))")
                     }
                     if let saveTo, answer.done == true, response.error == nil, required || !file.isEmpty {
+                        #if os(Windows)
+                        try replaceFile(at: URL(fileURLWithPath: saveTo), with: file)
+                        #else
                         try file.write(to: URL(fileURLWithPath: saveTo), options: .atomic)
+                        #endif
                         response.result = saveTo
                     }
                     answers.put(.response(response))

@@ -1,15 +1,17 @@
 import ArgumentParser
 import Foundation
-import PaddockCore
+import PaddockClient
 
-/// The commands that log this Mac in to a control plane as a client and look at its pool.
+/// The commands that log this computer in to a control plane as a client and look at its pool.
 
-struct Login: AsyncParsableCommand {
-    static let configuration = CommandConfiguration(
-        abstract: "Log in to a control plane, so this Mac's paddock commands use its pool.",
+public struct Login: AsyncParsableCommand {
+    public init() {}
+
+    public static let configuration = CommandConfiguration(
+        abstract: "Log in to a control plane, so this computer's paddock commands use its pool.",
         discussion: """
             Takes a login token from 'paddock-control login-token', where the control plane runs. \
-            paddock makes this Mac a key, which never leaves it, and trusts only the control \
+            paddock makes this computer a key, which never leaves it, and trusts only the control \
             plane's CA that the token names. The login is kept in the paddock home's client \
             folder, apart from a Mac's own link to the pool as a host. Logging in again \
             replaces it.
@@ -21,7 +23,7 @@ struct Login: AsyncParsableCommand {
     @Option(help: "A login token from 'paddock-control login-token'.")
     var token: String
 
-    func run() async throws {
+    public func run() async throws {
         let url = try ControlEnrollment.url(url)
         let parsed = try ControlLink.Token(token)
         guard parsed.kind == .client else {
@@ -40,11 +42,13 @@ struct Login: AsyncParsableCommand {
     }
 }
 
-struct Logout: AsyncParsableCommand {
-    static let configuration = CommandConfiguration(
-        abstract: "Log out of the control plane: it forgets this client, and this Mac forgets the login.")
+public struct Logout: AsyncParsableCommand {
+    public init() {}
 
-    func run() async throws {
+    public static let configuration = CommandConfiguration(
+        abstract: "Log out of the control plane: it forgets this client, and this computer forgets the login.")
+
+    public func run() async throws {
         let home = PaddockHome.fromEnvironment()
         let identity = try PoolConnection.identity(in: home)
         var removedThere = true
@@ -62,15 +66,17 @@ struct Logout: AsyncParsableCommand {
     }
 }
 
-struct Hosts: AsyncParsableCommand {
-    static let configuration = CommandConfiguration(
+public struct Hosts: AsyncParsableCommand {
+    public init() {}
+
+    public static let configuration = CommandConfiguration(
         commandName: "hosts",
         abstract: "List the Macs in the logged-in control plane's pool, and what each reports.")
 
     @Flag(help: "Print JSON, with each Mac's address, cores, memory, free disk and what it and its VMs use now too.")
     var json = false
 
-    func run() async throws {
+    public func run() async throws {
         let hosts = try await Pool.hosts(try PoolConnection.identity()).sorted { $0.name < $1.name }
         if json {
             let encoder = JSONEncoder()

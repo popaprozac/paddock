@@ -29,6 +29,12 @@ var targets: [Target] = [
     // WinHTTP's header for PaddockClient's link on Windows, which Swift's WinSDK module leaves out;
     // it builds to nothing elsewhere.
     .target(name: "CWinHTTP"),
+    // The CLI's client commands, which use serve's pool and so run on every OS: login, acquire,
+    // exec and the rest. The Mac's paddock adds its own commands to them.
+    .target(
+        name: "PaddockCommands",
+        dependencies: ["PaddockClient", .product(name: "ArgumentParser", package: "swift-argument-parser")]
+    ),
     .testTarget(
         name: "PaddockClientTests",
         dependencies: ["PaddockClient", .product(name: "Crypto", package: "swift-crypto", condition: .when(platforms: [.linux, .windows]))]
@@ -61,6 +67,7 @@ targets += [
         name: "paddock",
         dependencies: [
             "PaddockCore",
+            "PaddockCommands",
             .product(name: "ArgumentParser", package: "swift-argument-parser"),
             .product(name: "MCP", package: "swift-sdk"),
             .product(name: "Yams", package: "Yams"),
@@ -79,6 +86,15 @@ products += [
     // The menu bar app's executable; scripts/build.sh makes Paddock.app of it.
     .executable(name: "paddock-app", targets: ["paddock-app"]),
 ]
+#else
+// paddock off the Mac: the client commands alone, in a binary named paddock too.
+targets += [
+    .executableTarget(
+        name: "paddock-client",
+        dependencies: ["PaddockCommands", .product(name: "ArgumentParser", package: "swift-argument-parser")]
+    ),
+]
+products += [.executable(name: "paddock", targets: ["paddock-client"])]
 #endif
 
 let package = Package(

@@ -4,6 +4,7 @@ import AVFoundation
 import Carbon.HIToolbox
 import CoreMedia
 import Foundation
+import PaddockCommands
 import PaddockCore
 
 struct View: ParsableCommand {
