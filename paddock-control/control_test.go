@@ -290,10 +290,21 @@ func TestAMacThatSaysNothingIsDisconnected(t *testing.T) {
 	if _, _, err := c.link(t, enrolled.Host, key); err != nil {
 		t.Fatal(err)
 	}
-	c.waitFor(t, "the quiet Mac to go offline", func(list []hostStatus) bool { return len(list) == 1 && !list[0].Online })
-	audited, _ := os.ReadFile(filepath.Join(c.dir, "audit.log"))
-	if !strings.Contains(string(audited), `"reason":"nothing from the Mac for 300ms"`) {
-		t.Fatalf("audit log:\n%s", audited)
+	// The audit line, not the status: the welcome comes before the link is registered, so the Mac
+	// shows offline for a moment before it was ever online.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		audited, _ := os.ReadFile(filepath.Join(c.dir, "audit.log"))
+		if strings.Contains(string(audited), `"reason":"nothing from the Mac for 300ms"`) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("audit log:\n%s", audited)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if list := c.srv.status(); len(list) != 1 || list[0].Online {
+		t.Fatalf("the quiet Mac: %+v", list)
 	}
 }
 
