@@ -2,7 +2,7 @@ import ArgumentParser
 import PaddockClient
 import PaddockCommands
 #if os(Windows)
-import ucrt
+import CRT  // Swift's overlay of ucrt, which declares stdout; ucrt's own is a macro
 #elseif canImport(Glibc)
 @preconcurrency import Glibc  // its stdout is a mutable global, which Swift 6 otherwise refuses
 #elseif canImport(Musl)
