@@ -12,6 +12,13 @@ import Testing
         #expect(GuestCopy.split("plain.txt") == nil)
     }
 
+    @Test func takesAWindowsDriveForAPathOnThisComputer() {
+        #expect(GuestCopy.split(#"C:\Users\admin\blob"#) == nil)
+        #expect(GuestCopy.split("C:/Users/admin/blob") == nil)
+        #expect(GuestCopy.split("d:blob") == nil)
+        #expect(GuestCopy.split("ab:blob")! == ("ab", "blob"))
+    }
+
     @Test func namesAFileOnlyWhenThePathEndsInOne() {
         #expect(GuestCopy.lastComponent(of: "work/app.zip") == "app.zip")
         #expect(GuestCopy.lastComponent(of: #"C:\out\log.txt"#) == "log.txt")
