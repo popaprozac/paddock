@@ -101,31 +101,47 @@ Swift runtime installed. It runs on Linux, as in Swift's 6.4.3 container, since 
 declares the Linux `paddock` only when the manifest is read off macOS, and installs the SDK first
 if it's missing, checked against the checksum swift.org publishes. Each binary goes in
 `paddock-<version>-linux-<arch>.tar.gz`, in `.build/package` or `PACKAGE_DIR`, with paddock's
-license and `THIRD-PARTY-NOTICES.txt`: the license and notice files of each package it's built
-with, the Mac-only ones left out, and the notices of the SDK's libraries that ask for one. The
-SDK carries no license files, so those are in `scripts/notices`: musl's; musl-fts's, the fts(3)
-the SDK adds to musl; ICU's, the ICU in Foundation; swift-foundation's `NOTICE.txt`, for the
-base64 code it derives from others; and the BSD notice of CoreFoundation's `uuid.c`. The link
-writes lld's record of what it took from each static library (`--why-extract`, beside the
-binary), and the script sorts each library by its license: those five need their notice; the
-rest of Swift's runtime, Foundation and dispatch, LLVM's C++ runtime and zlib have licenses that
-ask for none in a binary. Libraries it doesn't know stop it, all named, so a new one in a later
-SDK can't ship without its notice.
-The script also checks that the binary asks for no
-program interpreter and, built for this machine's architecture, that it prints its version, and
-prints each tarball's SHA-256.
+license and `THIRD-PARTY-NOTICES.txt`. The link writes lld's record of what it took from each
+static library (`--why-extract`, beside the binary), and the script sorts each library by the
+notice it needs (see below). It also checks that the binary asks for no program interpreter and,
+built for this machine's architecture, that it prints its version, and prints each tarball's
+SHA-256.
 
 ```bash
 scripts/package-linux.sh            # both architectures
 scripts/package-linux.sh aarch64    # one
 ```
 
-The SDK's name, URL and checksum are at the top of the script, with the Swift, musl, musl-fts
-and ICU versions its notices are for; change them together, from swift.org's install page, with
-the Swift version CI uses, and take the Swift ones' texts again at the new release. The script
-checks the SDK's Swift and musl versions; musl-fts's is in swift-docker's
-`swift-ci/sdks/static-linux/resources/fts/VERSION`, and ICU's in swift-foundation-icu's
-`uvernum.h` at the same Swift release.
+`scripts/package-windows.sh` builds the Windows `paddock` for this machine's architecture and
+packs it as `paddock-<version>-windows-<arch>.zip`, `arm64` or `x64`, in the same folder:
+`paddock.exe` and every DLL it needs that Windows doesn't have, so it runs with nothing installed,
+with `LICENSE.txt` and `THIRD-PARTY-NOTICES.txt`. It runs in Git Bash, with Visual Studio's tools
+set up by `vcvarsall` and Swift on `PATH`, as CI's Windows job has them, and builds with SwiftPM's
+native build system, as that job does. It follows each file's DLLs with `dumpbin /dependents`,
+from `paddock.exe` on: Swift's come from its runtime folder for the Swift version in
+`scripts/notices.sh`, and Microsoft's C++ runtime (`vcruntime140.dll`, `msvcp140.dll` and the
+like) from Visual Studio's redistributable folder, `VCToolsRedistDir`, as Microsoft allows; it
+leaves out Windows's own and stops on a DLL it can't find or that comes from anywhere else. Each
+DLL ships whole, so the script sorts the DLLs, not what was linked, by the notice they need. Then
+it runs `paddock.exe --version` with `PATH` cut to Windows's own folders, which fails if the zip
+lacks a DLL, and prints the zip's SHA-256. Windows's own `tar.exe` writes the zip.
+
+Both scripts write the notices with `scripts/notices.sh`: the license and notice files of each
+package paddock is built with, the Mac-only ones left out, and the notices of the runtime's parts
+that ask for one. Swift's runtimes carry no license files, so those are in `scripts/notices`:
+musl's; musl-fts's, the fts(3) the static SDK adds to musl; ICU's, the ICU in Foundation;
+swift-foundation's `NOTICE.txt`, for the base64 code it derives from others; and the BSD notice of
+CoreFoundation's `uuid.c`. The rest of Swift's runtime, Foundation and dispatch (Apache 2.0 with
+the runtime library exception), LLVM's C++ runtime, zlib and Microsoft's C++ runtime ask for none
+in a binary. A library or DLL a script doesn't know stops it, all of them named, so a new one in a
+later Swift can't ship without its notice.
+
+`scripts/notices.sh` names the Swift, musl, musl-fts and ICU versions its texts are for, and
+`scripts/package-linux.sh` the static SDK's name, URL and checksum. Change them together, from
+swift.org's install page, with the Swift version CI uses, and take the Swift ones' texts again at
+the new release. The scripts check the SDK's and the Windows runtime's Swift version and the SDK's
+musl; musl-fts's is in swift-docker's `swift-ci/sdks/static-linux/resources/fts/VERSION`, and
+ICU's in swift-foundation-icu's `uvernum.h` at the same Swift release.
 
 ## Continuous integration
 
@@ -143,12 +159,15 @@ checks the SDK's Swift and musl versions; musl-fts's is in swift-docker's
 - `scripts/package-linux.sh` for each architecture, in the same container on `ubuntu-24.04-arm`
   and `ubuntu-24.04`, then the command-line tests against the packaged binary. Each run keeps both
   tarballs as artifacts.
-- The same on Windows on Arm, on GitHub's `windows-11-arm` runner, on WinHTTP. No setup action
-  installs Swift there, so the job installs it each run: Visual Studio 2022's ARM64 C++ tools and
-  Windows SDK, which it uses through `vcvarsall`, since the image's Visual Studio 2026 has a C++
-  library that wants a newer Clang than Swift 6.4's, then Swift 6.4.3 from swift.org. It checks
-  each installer is signed by Microsoft or Apple first. It builds with SwiftPM's native build
-  system, which leaves the toolset to Clang: Swift Build picks the newest Visual Studio itself.
+- The same on Windows, on WinHTTP, for each architecture: `arm64` on GitHub's `windows-11-arm`
+  runner and `x64` on `windows-2025`. No setup action installs Swift on Windows on Arm, so the job
+  installs it each run, on both: Visual Studio 2022's C++ tools and Windows SDK, which it uses
+  through `vcvarsall`, since the Arm image's Visual Studio 2026 has a C++ library that wants a
+  newer Clang than Swift 6.4's, then Swift 6.4.3 from swift.org. It checks each installer is signed
+  by Microsoft or Apple first. It builds with SwiftPM's native build system, which leaves the
+  toolset to Clang: Swift Build picks the newest Visual Studio itself. Then it runs
+  `scripts/package-windows.sh` and the command-line tests against the unzipped `paddock.exe`, and
+  keeps the zip as an artifact.
 - `go vet ./...` and `go test ./...` in each Go module on `macos-latest`, then
   `GOOS=linux go build ./...` in `paddock-control`, `GOOS=linux go vet ./...` in
   `paddock-guestd-linux` and `GOOS=windows go vet ./...` in `paddock-guestd-windows`.
