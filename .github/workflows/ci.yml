@@ -116,6 +116,7 @@ jobs:
     # No setup action installs Swift on Windows on Arm, so the job does, the same way on both, with
     # Visual Studio 2022's C++ tools: the Arm image's Visual Studio 2026 has a C++ library that
     # wants Clang 22, newer than Swift 6.4's.
+    name: client-windows (${{ matrix.arch }})
     strategy:
       fail-fast: false
       matrix:
