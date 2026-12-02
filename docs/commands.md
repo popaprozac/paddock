@@ -44,7 +44,9 @@ On Linux and Windows, `paddock` has only the commands that can use a pool: `acqu
 `task`, `cp`, `screenshot`, `axtree`, `click`, `type`, `key`, `scroll`, `release`, `renew`, `top`,
 `login`, `logout` and `hosts`. `serve` runs only on a Mac, so they need a login to a control
 plane; without one, they say so. The login is kept in the paddock home, `~/.paddock` or
-`PADDOCK_HOME`, as on a Mac. On Linux, `scripts/package-linux.sh` builds it as a static binary
+`PADDOCK_HOME`, as on a Mac. On Windows, `~` is the folder `HOME` names if it's set, as Git Bash
+sets it, and otherwise the account's profile folder, so the home is `C:\Users\<you>\.paddock`
+from cmd.exe or PowerShell. On Linux, `scripts/package-linux.sh` builds it as a static binary
 for each architecture, which runs on any Linux with nothing else installed, packed with its
 licenses as `paddock-<version>-linux-<arch>.tar.gz` (see [Packages](development.md#packages));
 CI builds both on every pull request and push to `main` and keeps them with the run. That binary

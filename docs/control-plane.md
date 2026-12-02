@@ -89,7 +89,9 @@ apart.
   the control plane checks the signature against the key it enrolled. That is the proof a TLS
   client certificate gives, without putting the key in the Keychain. `paddock login` does the
   same with a key of its own in `$PADDOCK_HOME/client/client.key`, signing after
-  `paddock-client-v1:`, so a Mac's key can't act as a client, or a client's as a Mac.
+  `paddock-client-v1:`, so a Mac's key can't act as a client, or a client's as a Mac. On Windows
+  the key takes its folder's permissions, which in the account's profile folder let in the
+  account, SYSTEM and the Administrators group.
 - **Tokens.** One use, an hour by default, kept only as a SHA-256, never logged. A join token adds
   a Mac and a login token a client; neither works as the other. A token is 32 random bytes, too
   many to guess, so failed enrollments never stop anyone else's. Until it's used, anyone with a
