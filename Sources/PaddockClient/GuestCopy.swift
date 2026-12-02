@@ -5,10 +5,13 @@ import Foundation
 /// staging folder, `~/paddock`, where put and get work, and is moved between it and the path as
 /// the account, with the guest's own shell: POSIX sh on macOS and Linux, cmd.exe on Windows.
 public enum GuestCopy {
-    /// A `<vm>:<path>` argument, split at its first colon, or nil for a path on this Mac: one with
-    /// no colon, or whose part before it isn't a VM's name, as "./a:b" is.
+    /// A `<vm>:<path>` argument, split at its first colon, or nil for a path on this computer: one
+    /// with no colon, whose part before it isn't a VM's name, as "./a:b" is, or that starts with a
+    /// Windows drive, as "C:\a" does. A VM's name is never one letter, as serve names each
+    /// `<image>-slot<N>-<id>`.
     public static func split(_ argument: String) -> (vm: String, path: String)? {
         guard let colon = argument.firstIndex(of: ":"),
+              argument.distance(from: argument.startIndex, to: colon) > 1,
               (try? BundleName.validate(String(argument[..<colon]))) != nil else { return nil }
         return (String(argument[..<colon]), String(argument[argument.index(after: colon)...]))
     }
