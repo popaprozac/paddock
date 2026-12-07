@@ -127,7 +127,7 @@ every Mac in it. See
 | [Commands](docs/commands.md) | Every command and its flags, what `paddock top` shows, where paddock keeps its files, running a task over SSH, what `bench` measures |
 | [Agents, screenshots and input](docs/agents.md) | `paddock mcp` and its tools, how screenshots and input work |
 | [Setting up Macs](docs/hosts.md) | What `serve` needs from a Mac, running it at login, and how each kind of host comes back after a restart, FileVault and EC2 Mac included |
-| [A pool of Macs](docs/control-plane.md) | The control plane: setup, commands, placement, where it can run, how it keeps the pool safe |
+| [A pool of Macs](docs/control-plane.md) | The control plane: setup, commands, placement, where it can run, running it at login, how it keeps the pool safe |
 | [The userspace network](docs/network.md) | A network per VM that reaches only the names its session allows |
 | [The guest agent](docs/guest-agent.md) | `paddock-guestd` and `paddock-session`: their protocols, how they answer only the host, and the agents for Linux and Windows guests |
 | [Building and testing](docs/development.md) | The build script, signing, the Go modules, running the tests, CI, the smoke test |
