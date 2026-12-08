@@ -17,6 +17,10 @@ struct MenuView: View {
             } else {
                 thisMac
                 Divider()
+                if !model.agents.isEmpty {
+                    atLogin
+                    Divider()
+                }
                 pool
             }
             Divider()
@@ -116,6 +120,37 @@ struct MenuView: View {
         }
     }
 
+    /// serve and the control plane as LaunchAgents: how each is doing, and starting, stopping,
+    /// restarting or moving it onto this app's binaries.
+    private var atLogin: some View {
+        Section(title: "At login") {
+            ForEach(model.agents) { agent in
+                AgentRow(agent: agent, changing: model.changing == agent.agent.label, idle: model.changing == nil) { action in
+                    guard confirm(action, agent) else { return }
+                    Task { await model.perform(action, on: agent.agent) }
+                }
+            }
+            if let error = model.agentError {
+                Text(Self.sentence(error)).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    /// serve deletes its slots' VMs as it stops, held ones too: ask first when one is in use.
+    private func confirm(_ action: MenuModel.Action, _ agent: MenuModel.Agent) -> Bool {
+        guard agent.agent.label == LoginAgent.serve.label, action != .start,
+              case let .ready(mac) = model.thisMac else { return true }
+        let inUse = mac.slots.filter { $0.state == "assigned" }.count
+        guard inUse > 0 else { return true }
+        let alert = NSAlert()
+        alert.messageText = inUse == 1 ? "A VM is in use on this Mac" : "\(inUse) VMs are in use on this Mac"
+        alert.informativeText = "serve deletes its VMs as it stops, so whoever holds \(inUse == 1 ? "it" : "them") loses \(inUse == 1 ? "it" : "them") and any work in \(inUse == 1 ? "it" : "them")."
+        alert.addButton(withTitle: "\(action.rawValue) Anyway")
+        alert.addButton(withTitle: "Cancel")
+        NSApplication.shared.activate()
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
     @ViewBuilder private var pool: some View {
         Section(title: "Pool") {
             switch model.pool {
@@ -172,6 +207,81 @@ private struct Section<Content: View>: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             content
+        }
+    }
+}
+
+/// One LaunchAgent: how it's doing, with its actions in a menu.
+private struct AgentRow: View {
+    let agent: MenuModel.Agent
+    let changing: Bool
+    let idle: Bool
+    let act: (MenuModel.Action) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Circle().fill(color).frame(width: 7, height: 7)
+                Text(agent.name)
+                Text(state).foregroundStyle(.secondary).lineLimit(1)
+                Spacer()
+                if changing {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Menu {
+                        if case .running = agent.status.state {
+                            Button("Restart") { act(.restart) }
+                            Button("Stop") { act(.stop) }
+                        } else {
+                            Button("Start") { act(.start) }
+                        }
+                        if let log = agent.status.log {
+                            Button("Show Log") { NSWorkspace.shared.open(URL(fileURLWithPath: log)) }
+                        }
+                        if !agent.runsThisApp,
+                           FileManager.default.fileExists(atPath: MenuModel.helperURL(agent.agent).path) {
+                            Divider()
+                            Button("Move to This App") { act(.move) }
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .disabled(!idle)
+                }
+            }
+            .font(.callout)
+            if agent.newerBuild {
+                Text("A newer build is in place: Restart to run it.").font(.caption).foregroundStyle(.orange)
+            }
+            if !agent.runsThisApp, let program = agent.status.program {
+                Text("Runs \((program as NSString).abbreviatingWithTildeInPath)")
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    .help(program)
+            }
+        }
+    }
+
+    private var state: String {
+        switch agent.status.state {
+        case let .running(_, since?):
+            let style: Date.FormatStyle = Calendar.current.isDateInToday(since)
+                ? .dateTime.hour().minute() : .dateTime.month().day().hour().minute()
+            return "running since \(since.formatted(style))"
+        case .running: return "running"
+        case .unloaded: return "stopped until started or the next login"
+        case let .stopped(why): return "not running (\(why))"
+        case .notSetUp: return "not set up"
+        }
+    }
+
+    private var color: Color {
+        switch agent.status.state {
+        case .running: agent.newerBuild ? .orange : .green
+        case .stopped: .red
+        default: .gray
         }
     }
 }

@@ -144,6 +144,9 @@ After you build a new paddock-control, restart it on the new binary:
 launchctl kickstart -k gui/$(id -u)/dev.paddock.control
 ```
 
+`Paddock.app` shows it under At login in its menu, with the same actions it has for `serve`
+(see [Running serve at login](hosts.md#running-serve-at-login)).
+
 ## How it keeps the pool safe
 
 - **Encrypted, to one CA.** TLS 1.3 only. On first run the control plane makes its own CA in its

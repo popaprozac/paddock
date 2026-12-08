@@ -71,7 +71,9 @@ doesn't list the address. Without it they're skipped. `CommandLineTests` run the
 against one too, when `PADDOCK_BINARY` names it as well, each with a paddock home of its own: they
 log in, list the hosts, run `top --json` and log out, check that a login with a token pinning
 another CA fails and saves nothing, and that a VM command with no login goes to this machine's
-serve, which off macOS says serve runs only on a Mac.
+serve, which off macOS says serve runs only on a Mac. `LoginAgentTests.drivesARealAgent` loads
+a throwaway LaunchAgent running `sleep` in this user's login session, and starts, restarts, moves
+and stops it, so it runs only with `PADDOCK_LAUNCHD_TESTS=1`.
 
 ```bash
 (cd paddock-control && go build -o /tmp/paddock-control .)
@@ -85,8 +87,9 @@ signed ad hoc with no entitlements, since it runs no VMs. Open it with `open`. I
 `PADDOCK_HOME` when that is in its environment, as when it's run from a shell, else the folder
 chosen in its menu (the `home` default in its domain), else `~/.paddock`; it sets `PADDOCK_HOME`
 from the setting as it starts, before anything reads it, for itself and for what it runs. It
-shows this Mac's serve and, when this Mac is logged in to a control plane, the pool, read every 2 s
-while its menu is open and not at all while it's closed. With `PADDOCK_APP_SNAPSHOT=<png>` it
+shows this Mac's serve, the LaunchAgents of `serve` and the control plane (`LoginAgent` in
+PaddockCore, from their plists and `launchctl print`) and, when this Mac is logged in to a control
+plane, the pool, read every 2 s while its menu is open and not at all while it's closed. With `PADDOCK_APP_SNAPSHOT=<png>` it
 reads once, draws the menu into that PNG and exits, to check it without clicking the menu bar.
 
 The script also builds `paddock-net`, each VM's userspace network stack,
