@@ -141,11 +141,36 @@ import Testing
         #expect(!GuestAgent.Request(op: "run", command: "id").line.contains(#""as""#))
     }
 
-    @Test func runSplitsLongLines() throws {
-        let answers = try run("printf '%9000s' x")
+    /// A line over 8 KB is split whether or not it ends in a newline.
+    @Test(arguments: ["printf '%9000s' x", #"printf '%9000s\n' x"#])
+    func runSplitsLongLines(_ command: String) throws {
+        let answers = try run(command)
         let output = answers.compactMap(\.output)
         #expect(output.map(\.count) == [GuestAgent.outputChunk, 9000 - GuestAgent.outputChunk])
         #expect(answers.last == GuestAgent.Response(exit: 0))
+    }
+
+    /// A split doesn't land inside a UTF-8 character: here the byte at 8 KB is the second of an é.
+    /// printf makes the é's bytes itself, as Process would send a literal é as e and an accent.
+    @Test func runSplitsBetweenCharacters() throws {
+        let answers = try run(#"printf x; printf '\303\251%.0s' {1..5000}"#)
+        let output = answers.compactMap(\.output)
+        #expect(output.map(\.utf8.count) == [GuestAgent.outputChunk - 1, 10_001 - (GuestAgent.outputChunk - 1)])
+        #expect(output.joined() == "x" + String(repeating: "\u{E9}", count: 5000))
+    }
+
+    /// A program the command leaves running keeps its output open. run answers about a second
+    /// after the command exits, whether the program is quiet or keeps printing, and leaves it
+    /// running.
+    @Test(arguments: ["sleep 30", "while :; do echo tick; sleep 0.05; done"])
+    func runAnswersWhileABackgroundProgramHoldsTheOutput(_ program: String) throws {
+        let started = ContinuousClock.now
+        let answers = try run("\(program) & echo $!")
+        #expect(ContinuousClock.now - started < .seconds(3))
+        #expect(answers.last == GuestAgent.Response(exit: 0))
+        let pid = try #require(answers.compactMap(\.output).compactMap { Int32($0) }.first)
+        #expect(kill(pid, 0) == 0)
+        kill(pid, SIGTERM)
     }
 
     /// The host's side of run, against the agent's own handler on the far end of a socket pair.
