@@ -16,10 +16,26 @@
 scripts/build.sh
 ```
 
-The script builds a release binary, signs it ad hoc with the
-`com.apple.security.virtualization` entitlement from `paddock.entitlements`, checks the
-signature and prints the binary's path. Virtualization.framework refuses to start VMs from an
-unsigned binary. Pass `debug` for a debug build. Run the tests with `swift test`.
+The script builds a release build and puts all of it in `Paddock.app`, in the build folder
+(`.build/out/Products/Release`):
+
+| In `Paddock.app/Contents` | What it is |
+|---|---|
+| `MacOS/Paddock` | The menu bar app |
+| `Helpers/paddock` | The CLI, signed ad hoc with the `com.apple.security.virtualization` entitlement from `paddock.entitlements` |
+| `Helpers/paddock-net` | Each VM's userspace network stack |
+| `Helpers/paddock-control` | The control plane |
+| `Resources/guest` | The guest agents' files, which `build` installs in images |
+
+Virtualization.framework refuses to start VMs from an unsigned binary, so the script checks the
+entitlement and the whole bundle's signature. The CLI and the control plane go in `Helpers`, not
+`MacOS`, since `Paddock` and `paddock` would clash on a disk that ignores case. Beside the app it
+leaves links named `paddock`, `paddock-control` and `guest` into it, so a path into the build
+folder, as in a LaunchAgent, on `PATH` or in `run --share`, keeps working, and it prints the
+`paddock` link's path. paddock finds `paddock-net` beside itself and the guest files in its
+bundle's `Resources`, following the link. The bundle is made beside the old one and swapped in,
+so a `serve` running from the old one keeps running on it until it's restarted. Pass `debug` for
+a debug build, in `.build/out/Products/Debug`. Run the tests with `swift test`.
 
 The executables share three Swift libraries. `PaddockClient` holds what crosses the wire and the
 client's side of the pool link: serve's requests and answers, the control plane's messages,
@@ -63,20 +79,19 @@ swift build
 PADDOCK_CONTROL=/tmp/paddock-control PADDOCK_BINARY="$(swift build --show-bin-path)/paddock" swift test
 ```
 
-The script makes `Paddock.app`, the menu bar app, beside the binary too: the `paddock-app`
-executable with an Info.plist (bundle ID `io.github.popaprozac.paddock`, the version that
-`paddock --version` prints, menu bar only), signed ad hoc with no entitlements, since it runs
-no VMs. Open it with `open`; `PADDOCK_HOME` picks the paddock home, as for paddock. It shows
+The app itself is the `paddock-app` executable with an Info.plist (bundle ID
+`io.github.popaprozac.paddock`, the version that `paddock --version` prints, menu bar only),
+signed ad hoc with no entitlements, since it runs no VMs. Open it with `open`; `PADDOCK_HOME` picks the paddock home, as for paddock. It shows
 this Mac's serve and, when this Mac is logged in to a control plane, the pool, read every 2 s
 while its menu is open and not at all while it's closed. With `PADDOCK_APP_SNAPSHOT=<png>` it
 reads once, draws the menu into that PNG and exits, to check it without clicking the menu bar.
 
-The script also builds `paddock-net` next to the binary: each VM's userspace network stack,
+The script also builds `paddock-net`, each VM's userspace network stack,
 when `bench` or `serve` runs with `--userspace` (see [The userspace network](network.md)).
 It is Go, on [gvisor-tap-vsock](https://github.com/containers/gvisor-tap-vsock), with its module
 in `paddock-net/`. Run its checks with `go vet ./...` and `go test ./...` there.
 
-It builds `paddock-control` there as well: the control plane, which knows every Mac in a pool
+It builds `paddock-control` as well: the control plane, which knows every Mac in a pool
 (see [A pool of Macs](control-plane.md)). It is Go too, with its module in
 `paddock-control/`, and builds for Linux with `GOOS=linux go build`. Run its checks the same way.
 

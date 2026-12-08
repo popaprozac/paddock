@@ -1,7 +1,8 @@
 # The guest agent
 
-`scripts/build.sh` puts `paddock-guestd`, the agent that runs inside each guest, in a `guest`
-folder next to the binary, with its launchd job and `install.sh`, which needs macOS 14 or later in
+`scripts/build.sh` puts `paddock-guestd`, the agent that runs inside each guest, in the `guest`
+folder in `Paddock.app` (`Contents/Resources/guest`, linked as `guest` beside the app), with its
+launchd job and `install.sh`, which needs macOS 14 or later in
 the guest. The agent listens only on
 vsock port 52525 and answers only the host: a process in the guest can reach the guest's own
 vsock ports, so the agent closes, unread, any connection that doesn't come from the host's vsock

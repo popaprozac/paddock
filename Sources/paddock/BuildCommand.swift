@@ -44,7 +44,7 @@ struct Build: AsyncParsableCommand {
     @Argument(help: "Image file (YAML).")
     var file: String
 
-    @Option(help: "Folder with the guest agent's installer; defaults to the 'guest' folder next to paddock.")
+    @Option(help: "Folder with the guest agent's installer; defaults to the one scripts/build.sh puts in Paddock.app.")
     var guest: String?
 
     func run() async throws {
@@ -154,8 +154,7 @@ enum ImageBuild {
             } else {
                 share = nil
             }
-            let next = Paddock.binary.deletingLastPathComponent().appendingPathComponent("guest").path
-            self.guest = URL(fileURLWithPath: guest ?? next, isDirectory: true).standardizedFileURL
+            self.guest = guest.map { URL(fileURLWithPath: $0, isDirectory: true).standardizedFileURL } ?? Paddock.guestFolder
             let installer = image.from.isLinux ? "linux/paddock-guestd" : "install.sh"
             guard FileManager.default.fileExists(atPath: self.guest.appendingPathComponent(installer).path) else {
                 throw PaddockError("no \(installer) in \(self.guest.path); run scripts/build.sh, or name the folder with --guest")
