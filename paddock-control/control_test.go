@@ -134,12 +134,12 @@ func (c *testControl) waitFor(t *testing.T, what string, check func([]hostStatus
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		if check(c.srv.status()) {
+		if check(c.srv.status("")) {
 			return
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	t.Fatalf("timed out waiting for %s: %+v", what, c.srv.status())
+	t.Fatalf("timed out waiting for %s: %+v", what, c.srv.status(""))
 }
 
 func TestJoinTokenIsSingleUseAndExpires(t *testing.T) {
@@ -303,7 +303,7 @@ func TestAMacThatSaysNothingIsDisconnected(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if list := c.srv.status(); len(list) != 1 || list[0].Online {
+	if list := c.srv.status(""); len(list) != 1 || list[0].Online {
 		t.Fatalf("the quiet Mac: %+v", list)
 	}
 }
@@ -342,7 +342,7 @@ func TestLinkAuthenticatesTheEnrolledKeyAndKeepsWhatTheHostReports(t *testing.T)
 		return len(list) == 1 && list[0].Online && list[0].Image == "build26" && len(list[0].Slots) == 2 &&
 			list[0].CPUs == 14 && list[0].Memory == 36<<30 && list[0].DiskFree == 500<<30
 	})
-	if got := slotSummary(c.srv.status()[0].Slots); got != "1 warm, 1 assigned" {
+	if got := slotSummary(c.srv.status("")[0].Slots); got != "1 warm, 1 assigned" {
 		t.Errorf("slot summary %q", got)
 	}
 	conn.Close(websocket.StatusNormalClosure, "")
@@ -374,7 +374,7 @@ func TestHostsMarksOneThatNeverLinkedOrWentQuiet(t *testing.T) {
 	c := newTestControl(t)
 	key, publicKey := newHostKey(t)
 	_, enrolled := c.enroll(t, c.token(t), "studio", publicKey)
-	if host := c.srv.status()[0]; !host.Stale || !host.LastSeen.IsZero() {
+	if host := c.srv.status("")[0]; !host.Stale || !host.LastSeen.IsZero() {
 		t.Fatalf("a host that never linked: %+v", host)
 	}
 	conn, _, err := c.link(t, enrolled.Host, key)
@@ -384,11 +384,11 @@ func TestHostsMarksOneThatNeverLinkedOrWentQuiet(t *testing.T) {
 	c.waitFor(t, "the host online", func(list []hostStatus) bool { return list[0].Online && !list[0].Stale })
 	conn.Close(websocket.StatusNormalClosure, "")
 	c.waitFor(t, "the host to go offline", func(list []hostStatus) bool { return !list[0].Online })
-	if host := c.srv.status()[0]; host.Stale || host.LastSeen.IsZero() {
+	if host := c.srv.status("")[0]; host.Stale || host.LastSeen.IsZero() {
 		t.Fatalf("a host offline a moment: %+v", host)
 	}
 	c.srv.now = func() time.Time { return time.Now().Add(staleDays*24*time.Hour + time.Hour) }
-	if host := c.srv.status()[0]; !host.Stale {
+	if host := c.srv.status("")[0]; !host.Stale {
 		t.Fatalf("a host offline over %d days: %+v", staleDays, host)
 	}
 }
@@ -404,7 +404,7 @@ func TestLinkRefusesAnotherKeyOrAnUnknownHost(t *testing.T) {
 	if _, _, err := c.link(t, "host-0000000000000000", impostor); websocket.CloseStatus(err) != websocket.StatusPolicyViolation {
 		t.Fatalf("unknown host: %v", err)
 	}
-	if c.srv.status()[0].Online {
+	if c.srv.status("")[0].Online {
 		t.Fatal("a refused link counts as online")
 	}
 }

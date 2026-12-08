@@ -166,6 +166,8 @@ public enum ControlLink {
         public var age: Int?      // status: seconds the slot has been in this state
         public var usage: VMUsage? // status: what its VM costs this Mac, while one runs
         public var holder: String? // through the control plane: the client its VM was handed out to
+        public var yours: Bool?    // through the control plane: handed out to the client asking, as names may repeat
+        public var pool: Bool?     // this Mac's status: an assigned VM went out through the control plane; nil from older Macs
         public var image: String?  // the golden image the slot clones; nil from Macs before several images
 
         public init(number: Int, emptyReason: String?, assigned: Bool, warm: Bool, cold: Bool = false, vm: String?,

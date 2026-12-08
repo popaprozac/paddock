@@ -328,6 +328,7 @@ final class WarmPool {
                              var report = report(of: slot)
                              report.age = Int((now - slot.stateSince).components.seconds)
                              report.usage = slot.current.flatMap { usage?.vms[$0.name] }
+                             report.pool = slot.assigned ? slot.heldByPool : nil
                              return report
                          })
     }
