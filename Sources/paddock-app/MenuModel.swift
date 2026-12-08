@@ -23,6 +23,8 @@ final class MenuModel {
     private(set) var serving = true
     /// The pool, or nil when this Mac isn't logged in to a control plane.
     private(set) var pool: Reading<Pool>?
+    /// The chosen paddock home isn't there, so there's nothing to read.
+    private(set) var homeMissing = false
 
     @ObservationIgnored private let local = StatusWatcher(pool: nil)
     @ObservationIgnored private var poolWatcher: (identity: ControlIdentity, watcher: StatusWatcher)?
@@ -48,6 +50,12 @@ final class MenuModel {
     }
 
     func refresh() async {
+        homeMissing = AppHome.isMissing
+        if homeMissing {
+            poolWatcher?.watcher.close()
+            poolWatcher = nil
+            return
+        }
         let home = PaddockHome.fromEnvironment()
         serving = FileManager.default.fileExists(atPath: home.socketURL.path)
         if serving {

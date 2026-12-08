@@ -8,6 +8,7 @@ import SwiftUI
 @main
 enum Main {
     static func main() {
+        AppHome.apply()
         if let path = ProcessInfo.processInfo.environment["PADDOCK_APP_SNAPSHOT"], !path.isEmpty {
             Snapshot.write(to: URL(fileURLWithPath: path))
         }

@@ -81,8 +81,11 @@ PADDOCK_CONTROL=/tmp/paddock-control PADDOCK_BINARY="$(swift build --show-bin-pa
 
 The app itself is the `paddock-app` executable with an Info.plist (bundle ID
 `io.github.popaprozac.paddock`, the version that `paddock --version` prints, menu bar only),
-signed ad hoc with no entitlements, since it runs no VMs. Open it with `open`; `PADDOCK_HOME` picks the paddock home, as for paddock. It shows
-this Mac's serve and, when this Mac is logged in to a control plane, the pool, read every 2 s
+signed ad hoc with no entitlements, since it runs no VMs. Open it with `open`. Its paddock home is
+`PADDOCK_HOME` when that is in its environment, as when it's run from a shell, else the folder
+chosen in its menu (the `home` default in its domain), else `~/.paddock`; it sets `PADDOCK_HOME`
+from the setting as it starts, before anything reads it, for itself and for what it runs. It
+shows this Mac's serve and, when this Mac is logged in to a control plane, the pool, read every 2 s
 while its menu is open and not at all while it's closed. With `PADDOCK_APP_SNAPSHOT=<png>` it
 reads once, draws the menu into that PNG and exits, to check it without clicking the menu bar.
 

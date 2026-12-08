@@ -10,10 +10,17 @@ struct MenuView: View {
         VStack(alignment: .leading, spacing: 12) {
             header
             Divider()
-            thisMac
+            if model.homeMissing {
+                Text("The paddock home at \(AppHome.display) isn't there. Is its drive connected?")
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                thisMac
+                Divider()
+                pool
+            }
             Divider()
-            pool
-            Divider()
+            home
             Button("Quit Paddock") { NSApplication.shared.terminate(nil) }
                 .keyboardShortcut("q")
         }
@@ -29,15 +36,34 @@ struct MenuView: View {
                 Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
             }
             Spacer()
-            Text(poolBadge)
-                .font(.caption.weight(.semibold))
-                .padding(.horizontal, 8)
-                .padding(.vertical, 2)
-                .background(.quaternary, in: Capsule())
+            if !model.homeMissing {
+                Text(poolBadge)
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 2)
+                    .background(.quaternary, in: Capsule())
+            }
         }
     }
 
+    /// Where the app reads from, and choosing another folder, unless PADDOCK_HOME set it.
+    private var home: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text("Paddock home").foregroundStyle(.secondary)
+            Text(AppHome.display).lineLimit(1).truncationMode(.middle).help(AppHome.url.path)
+            Spacer()
+            if AppHome.source == .environment {
+                Text("PADDOCK_HOME").font(.caption.monospaced()).foregroundStyle(.secondary)
+                    .help("Set by PADDOCK_HOME when the app started")
+            } else {
+                Button("Change…") { AppHome.choose() }
+            }
+        }
+        .font(.callout)
+    }
+
     private var subtitle: String {
+        if model.homeMissing { return "Paddock home not found" }
         guard model.serving, case let .ready(mac) = model.thisMac else { return "Not serving VMs" }
         let images = mac.imageSlots.map(\.image)
         return images.isEmpty ? mac.name : "\(mac.name) · serving \(images.joined(separator: ", "))"
