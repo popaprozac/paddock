@@ -101,6 +101,16 @@ seconds:
 launchctl bootout gui/$(id -u)/dev.paddock.serve
 ```
 
+After you build a new paddock, restart it on the new binary. The old `serve` deletes its slots'
+VMs as it stops, and the new one fills the slots again:
+
+```bash
+launchctl kickstart -k gui/$(id -u)/dev.paddock.serve
+```
+
+To run the control plane at login too, see
+[Running it on a Mac at login](control-plane.md#running-it-on-a-mac-at-login).
+
 macOS lists the agent in System Settings › General › Login Items & Extensions, where the user can
 turn it off. An MDM can manage that list.
 

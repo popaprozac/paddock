@@ -72,6 +72,78 @@ apart.
 | A small server on your tailnet | a Linux machine, `GOOS=linux go build` in `paddock-control/` | its MagicDNS name, with `-listen` on its tailnet address so it answers nowhere else |
 | A VPC | a Linux service in a private subnet | a private DNS name, with a security group open only to the Macs |
 
+## Running it on a Mac at login
+
+A LaunchAgent starts the control plane each time its user logs in and starts it again if it fails,
+as [Running serve at login](hosts.md#running-serve-at-login) does for `serve`. On a Mac that runs
+both, load both, in either order: `serve` links again by itself once the control plane is up (see
+[When the control plane is down](#when-the-control-plane-is-down)).
+
+1. Save this as `~/Library/LaunchAgents/dev.paddock.control.plist`. Use the path paddock-control
+   is at and the user's home folder: launchd doesn't expand `~`, and doesn't read your shell's
+   profile, so give `-state` the folder `PADDOCK_HOME` names if you set it. Add a `-name` pair for
+   each name `paddock-control run` needs, such as a MagicDNS name, or leave out the two `-name`
+   lines.
+
+   ```xml
+   <?xml version="1.0" encoding="UTF-8"?>
+   <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+   <plist version="1.0">
+   <dict>
+       <key>Label</key>
+       <string>dev.paddock.control</string>
+       <key>ProgramArguments</key>
+       <array>
+           <string>/usr/local/bin/paddock-control</string>
+           <string>run</string>
+           <string>-state</string>
+           <string>/Users/paddock/.paddock/control</string>
+           <string>-name</string>
+           <string>studio.example.ts.net</string>
+       </array>
+       <key>LimitLoadToSessionType</key>
+       <string>Aqua</string>
+       <key>RunAtLoad</key>
+       <true/>
+       <key>KeepAlive</key>
+       <dict>
+           <key>SuccessfulExit</key>
+           <false/>
+       </dict>
+       <key>StandardOutPath</key>
+       <string>/Users/paddock/Library/Logs/paddock-control.log</string>
+       <key>StandardErrorPath</key>
+       <string>/Users/paddock/Library/Logs/paddock-control.log</string>
+   </dict>
+   </plist>
+   ```
+
+   The keys do what they do for `serve`. The control plane stops cleanly on the signal launchd
+   sends, so a stopped agent stays stopped.
+2. Load it now. From the next login on, launchd loads it by itself:
+
+   ```bash
+   launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dev.paddock.control.plist
+   ```
+
+3. Its log starts with the URLs hosts and clients can use and the CA pin:
+
+   ```bash
+   tail -f ~/Library/Logs/paddock-control.log
+   ```
+
+To stop it, unload it; the Macs go on serving by themselves until it's back:
+
+```bash
+launchctl bootout gui/$(id -u)/dev.paddock.control
+```
+
+After you build a new paddock-control, restart it on the new binary:
+
+```bash
+launchctl kickstart -k gui/$(id -u)/dev.paddock.control
+```
+
 ## How it keeps the pool safe
 
 - **Encrypted, to one CA.** TLS 1.3 only. On first run the control plane makes its own CA in its
