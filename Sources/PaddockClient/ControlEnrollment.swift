@@ -21,6 +21,44 @@ public enum ControlEnrollment {
         return url
     }
 
+    /// Logs this computer in to the control plane at `url` as a client, with a token from
+    /// `paddock-control login-token`, and keeps the login in `home`'s client folder, replacing any.
+    public static func login(_ url: String, token: String, in home: PaddockHome) async throws -> ControlIdentity {
+        let url = try self.url(url)
+        let parsed = try ControlLink.Token(token)
+        guard parsed.kind == .client else {
+            throw PaddockError("that's a join token, for adding a Mac with 'paddock serve --join'; to log in, use a token "
+                + "from 'paddock-control login-token'")
+        }
+        let folder = ControlIdentity.folder(in: home, for: .client)
+        try ControlIdentity.checkCanSave(to: folder)
+        let identity = try await join(url, token: parsed, as: .client, name: "\(NSUserName()) on \(ControlLink.computerName)")
+        try identity.save(to: folder)
+        return identity
+    }
+
+    /// The URL and token in the line `paddock-control login-token` prints,
+    /// `paddock login <url> --token <token>`, pasted whole or only from the URL on. Nil without both.
+    public static func loginLine(_ text: String) -> (url: String, token: String)? {
+        let words = text.split(whereSeparator: \.isWhitespace).map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "\"'")) }
+        var url: String?, token: String?
+        var index = 0
+        while index < words.count {
+            let word = words[index]
+            if word == "--token", index + 1 < words.count {
+                token = words[index + 1]
+                index += 1
+            } else if word.hasPrefix("--token=") {
+                token = String(word.dropFirst("--token=".count))
+            } else if word.hasPrefix("https://") {
+                url = word
+            }
+            index += 1
+        }
+        guard let url, let token, !token.isEmpty else { return nil }
+        return (url, token)
+    }
+
     /// Makes a key and enrolls its public half as `kind`, trusting only the CA the token pins.
     public static func join(_ url: URL, token: ControlLink.Token, as kind: ControlLink.Kind, name: String) async throws
         -> ControlIdentity {

@@ -21,8 +21,8 @@ Apache 2.0.
   from any Mac, through the control plane, or with `--watch` to follow an agent at work.
 - **A live view**, `paddock top`, of each Mac's CPU, memory and disk, and what each VM uses.
 - **A menu bar app**, `Paddock.app`, which holds paddock and its helpers: this Mac's images and
-  slots and the pool's Macs at a glance, and serve and the control plane when they run at login,
-  to start, stop, restart or move onto the app.
+  slots and the pool's Macs at a glance, logging in to a pool, and serve and the control plane
+  when they run at login, to start, stop, restart or move onto the app.
 - **An MCP server**, `paddock mcp`, so an agent can drive a VM.
 - **A pool of Macs.** A control plane hands out VMs from every Mac in it; the Macs only connect
   out, so none needs an open port. Linux and Windows machines can use the pool too, with
@@ -125,7 +125,7 @@ every Mac in it. See
 | Doc | What's in it |
 | --- | --- |
 | [Golden images](docs/golden-images.md) | Image files, how `build` sets up each macOS version, setting up by hand, `grant`, what an image allows, MDM, Linux and Windows images |
-| [Commands](docs/commands.md) | Every command and its flags, what `paddock top` shows, where paddock keeps its files, running a task over SSH, what `bench` measures |
+| [Commands](docs/commands.md) | Every command and its flags, the menu bar app, what `paddock top` shows, where paddock keeps its files, running a task over SSH, what `bench` measures |
 | [Agents, screenshots and input](docs/agents.md) | `paddock mcp` and its tools, how screenshots and input work |
 | [Setting up Macs](docs/hosts.md) | What `serve` needs from a Mac, running it at login, and how each kind of host comes back after a restart, FileVault and EC2 Mac included |
 | [A pool of Macs](docs/control-plane.md) | The control plane: setup, commands, placement, where it can run, running it at login, how it keeps the pool safe |

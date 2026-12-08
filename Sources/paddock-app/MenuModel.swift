@@ -38,6 +38,10 @@ final class MenuModel {
         var id: String { agent.label }
     }
 
+    /// Logging in or out, while that runs, and why the last try failed.
+    private(set) var loggingIn = false
+    private(set) var loginError: String?
+
     private(set) var agents: [Agent] = []
     /// The label of the agent being started, stopped or moved, while that runs.
     private(set) var changing: String?
@@ -107,6 +111,42 @@ final class MenuModel {
         } catch {
             pool = .failed(Self.message(error))
         }
+    }
+
+    /// Logs in with the line `paddock-control login-token` printed. True once logged in.
+    func logIn(_ text: String) async -> Bool {
+        guard !loggingIn else { return false }
+        guard let line = ControlEnrollment.loginLine(text) else {
+            loginError = "Paste the whole line paddock-control login-token printed: paddock login <url> --token <token>."
+            return false
+        }
+        loggingIn = true
+        loginError = nil
+        defer { loggingIn = false }
+        do {
+            // In the app, not the CLI: a process's arguments, which ps shows, would carry the token.
+            _ = try await ControlEnrollment.login(line.url, token: line.token, in: PaddockHome.fromEnvironment())
+        } catch {
+            loginError = Self.message(error)
+            return false
+        }
+        await refresh()
+        return true
+    }
+
+    /// Logs out with the CLI, which tells the control plane to forget this client.
+    func logOut() async {
+        guard !loggingIn else { return }
+        loggingIn = true
+        loginError = nil
+        do {
+            let result = try await Helper.run(["logout"])
+            if result.status != 0 { loginError = result.failure }
+        } catch {
+            loginError = Self.message(error)
+        }
+        loggingIn = false
+        await refresh()
     }
 
     enum Action: String {

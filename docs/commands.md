@@ -64,9 +64,23 @@ Windows).
 
 VMs live in `~/.paddock/vms` and restore images in `~/.paddock/cache/ipsw`. Set
 `PADDOCK_HOME` to use another directory. A VM that is running is locked, so it can't be cloned
-mid-write. The menu bar app, opened from the Finder, doesn't see a `PADDOCK_HOME` set in a shell
-profile: choose the same folder with Change… beside Paddock home in its menu. It opens again on
-that folder, and says so when the folder isn't there, as when its drive isn't connected.
+mid-write.
+
+## The menu bar app
+
+`Paddock.app`, which `scripts/build.sh` makes with paddock inside it, shows in the menu bar what
+`top` shows: this Mac's slots and, logged in to a control plane, the pool's Macs. It reads every
+2 s while its menu is open and not at all while it's closed.
+
+- **Paddock home.** Opened from the Finder, the app doesn't see a `PADDOCK_HOME` set in a shell
+  profile: choose the same folder with Change… beside Paddock home. It opens again on that folder,
+  and says so when the folder isn't there, as when its drive isn't connected.
+- **Log in.** Under Pool, Log In… takes the line `paddock-control login-token` printed,
+  `paddock login <url> --token <token>`, and logs this Mac in as `paddock login` does. The app
+  logs in itself rather than running the CLI, so the token never shows in a list of processes.
+  Log Out runs `paddock logout`.
+- **At login.** `serve` and the control plane, when they run as LaunchAgents, with Start, Stop,
+  Restart and Show Log (see [Running serve at login](hosts.md#running-serve-at-login)).
 
 ## Watching with paddock top
 

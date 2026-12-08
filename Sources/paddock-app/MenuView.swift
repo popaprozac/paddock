@@ -5,6 +5,8 @@ import SwiftUI
 /// The menu bar popover: this Mac's serve, then the pool. Read-only.
 struct MenuView: View {
     let model: MenuModel
+    @State private var loginShown = false
+    @State private var loginText = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -156,13 +158,22 @@ struct MenuView: View {
             switch model.pool {
             case nil:
                 Text("Not logged in to a pool.").foregroundStyle(.secondary)
-                Text("paddock login <url> --token <token>").font(.caption.monospaced()).textSelection(.enabled)
+                if loginShown {
+                    loginForm
+                } else {
+                    Button("Log In…") { loginShown = true }
+                }
             case .loading:
                 Text("Reading…").foregroundStyle(.secondary)
             case let .failed(message):
                 Text(Self.sentence(message)).foregroundStyle(.secondary)
+                logOutButton
             case let .ready(pool):
-                Text(Self.sentence(pool.source)).font(.caption).foregroundStyle(.secondary)
+                HStack(alignment: .firstTextBaseline) {
+                    Text(Self.sentence(pool.source)).font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    logOutButton
+                }
                 if pool.macs.isEmpty {
                     Text("No Macs have joined yet.").foregroundStyle(.secondary)
                 }
@@ -175,7 +186,47 @@ struct MenuView: View {
                     }
                 }
             }
+            if let error = model.loginError, !loginShown {
+                Text(Self.sentence(error)).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+            }
         }
+    }
+
+    /// The line `paddock-control login-token` printed, pasted in, and Log In.
+    @ViewBuilder private var loginForm: some View {
+        Text("Paste the line paddock-control login-token printed where the control plane runs.")
+            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        TextField("paddock login <url> --token <token>", text: $loginText)
+            .textFieldStyle(.roundedBorder)
+            .font(.caption.monospaced())
+            .onSubmit(logIn)
+        HStack {
+            if model.loggingIn { ProgressView().controlSize(.small) }
+            Spacer()
+            Button("Cancel") {
+                loginShown = false
+                loginText = ""
+            }
+            Button("Log In", action: logIn).keyboardShortcut(.defaultAction).disabled(model.loggingIn || loginText.isEmpty)
+        }
+        if let error = model.loginError {
+            Text(Self.sentence(error)).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func logIn() {
+        Task {
+            if await model.logIn(loginText) {
+                loginShown = false
+                loginText = ""
+            }
+        }
+    }
+
+    private var logOutButton: some View {
+        Button("Log Out") { Task { await model.logOut() } }
+            .controlSize(.small)
+            .disabled(model.loggingIn)
     }
 
     /// The CLI's words, which start lowercase, as a sentence on their own.
