@@ -297,8 +297,10 @@ public enum GuestAgent {
     /// to that many seconds for each line.
     public static func askStreaming(_ request: Request, over fd: Int32, timeout seconds: Int? = nil,
                                     output: (String) -> Void) throws -> Int32 {
+        let line = request.line
+        try UnixSocket.checkRequest(line)
         UnixSocket.configure(fd, readTimeout: seconds)
-        UnixSocket.writeLine(request.line, to: fd)
+        UnixSocket.writeLine(line, to: fd)
         var reader = LineReader(fd: fd)
         while let answer = reader.readLine() {
             let response = try checked(answer)

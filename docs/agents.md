@@ -22,7 +22,7 @@ and its VM (see [Files](#files)).
 | `screenshot` | The VM's screen as a PNG. |
 | `accessibility_tree` | The focused app's accessibility tree as JSON, as `paddock axtree` prints it but on one line. |
 | `click`, `type_text`, `press_keys`, `scroll` | Input, as with the commands of the same names (see [Input](#input)). `scroll` moves 1 to 1,000 lines, 5 by default. |
-| `run_command` | Runs a command as `paddock exec` does and returns its output and exit status. Output past 20,000 characters is cut to its last lines. After `timeout` seconds, 120 by default and at most 3,600, it returns what the command printed so far, and the command goes on running in the VM. |
+| `run_command` | Runs a command as `paddock exec` does and returns its output and exit status. Output past 20,000 characters is cut to its last lines. After `timeout` seconds, 120 by default and at most 3,600, it returns what the command printed so far, and the command goes on running in the VM. A command can be a little under 64 KB (see [Limits](limits.md)). |
 | `write_file_in_vm`, `read_file_from_vm` | Writes text to a file in the VM, or reads one, up to 1 MiB, with the text in the call itself. Paths in the VM are as `paddock cp` takes them. |
 | `copy_into_vm`, `copy_out_of_vm` | Copies a file between this Mac and the VM, as `paddock cp` does, but only in a folder the agent is allowed. Listed only when there is one (see [Files](#files)). |
 | `release` | Hands the VM back to `serve`, which wipes it. A VM that's already gone, as after `serve` restarted, fails to release, but the session lets go of it all the same and can acquire another. |

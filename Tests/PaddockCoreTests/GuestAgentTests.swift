@@ -166,6 +166,22 @@ import Testing
         #expect(status == 4)
     }
 
+    /// A command too long for any agent to read is refused before anything is sent, with an error
+    /// that says what to do, instead of "the guest agent stopped answering".
+    @Test func askToRunRefusesACommandTooLongForTheAgent() throws {
+        var fds: [Int32] = [0, 0]
+        try #require(socketpair(AF_UNIX, SOCK_STREAM, 0, &fds) == 0)
+        defer { close(fds[0]); close(fds[1]) }
+        for fd in fds {
+            _ = fcntl(fd, F_SETFL, O_NONBLOCK)  // so a request sent anyway fails the test instead of hanging it
+        }
+        let error = #expect(throws: PaddockError.self) {
+            try GuestAgent.askToRun(String(repeating: "x", count: 70_000), over: fds[0]) { _ in }
+        }
+        #expect(error?.message.contains("paddock cp") == true, "\(error?.message ?? "")")
+        #expect(UnixSocket.read(upTo: 1, from: fds[1]) == nil)  // nothing was sent
+    }
+
     /// A listener that takes the request and never answers, as a wedged agent would, ends the
     /// wait at the timeout, so a readiness check can't hang on it.
     @Test func streamingStopsAtItsTimeout() throws {
