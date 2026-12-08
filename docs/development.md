@@ -89,7 +89,11 @@ chosen in its menu (the `home` default in its domain), else `~/.paddock`; it set
 from the setting as it starts, before anything reads it, for itself and for what it runs. It
 shows this Mac's serve, the LaunchAgents of `serve` and the control plane (`LoginAgent` in
 PaddockCore, from their plists and `launchctl print`) and, when this Mac is logged in to a control
-plane, the pool, read every 2 s while its menu is open and not at all while it's closed. With `PADDOCK_APP_SNAPSHOT=<png>` it
+plane, the pool, read every 2 s while its menu is open and not at all while it's closed. Which VMs
+it lists as yours is `HeldVM.list` in PaddockClient: a pool slot the control plane marks `yours`
+for the client asking, and a slot of this Mac's that `serve` marks as not from the pool (`pool`).
+Its acquire, view, release and logout run the paddock in `Contents/Helpers` (`Helper`); login
+runs in the app, so the token stays out of process arguments. With `PADDOCK_APP_SNAPSHOT=<png>` it
 reads once, draws the menu into that PNG and exits, to check it without clicking the menu bar.
 
 The script also builds `paddock-net`, each VM's userspace network stack,

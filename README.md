@@ -21,8 +21,9 @@ Apache 2.0.
   from any Mac, through the control plane, or with `--watch` to follow an agent at work.
 - **A live view**, `paddock top`, of each Mac's CPU, memory and disk, and what each VM uses.
 - **A menu bar app**, `Paddock.app`, which holds paddock and its helpers: this Mac's images and
-  slots and the pool's Macs at a glance, logging in to a pool, and serve and the control plane
-  when they run at login, to start, stop, restart or move onto the app.
+  slots and the pool's Macs at a glance, logging in to a pool, taking, viewing and giving back
+  VMs, and serve and the control plane when they run at login, to start, stop, restart or move
+  onto the app.
 - **An MCP server**, `paddock mcp`, so an agent can drive a VM.
 - **A pool of Macs.** A control plane hands out VMs from every Mac in it; the Macs only connect
   out, so none needs an open port. Linux and Windows machines can use the pool too, with
