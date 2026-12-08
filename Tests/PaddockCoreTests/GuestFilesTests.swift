@@ -81,4 +81,30 @@ import Testing
         #expect(!FileManager.default.fileExists(atPath: back.path))
         server.stop()
     }
+
+    /// The host's side of get against an agent that lies, as a workload that replaced it could:
+    /// each answer throws for the reason given and leaves no part of the file behind.
+    @Test(arguments: [
+        (#"{"chunk":0}\#n"#, "unexpected answer"),
+        (#"{"chunk":\#(GuestAgent.fileChunk + 1)}\#n"#, "unexpected answer"),
+        (#"{"chunk":3}\#nabc{"chunk":10}\#nab"#, "stopped before"),  // fewer bytes than it said
+        (#"{"chunk":3}\#nabcnot json\#n"#, "unreadable answer"),
+    ])
+    func getRefusesAnAgentThatLies(_ answer: String, _ reason: String) throws {
+        var fds: [Int32] = [0, 0]
+        try #require(socketpair(AF_UNIX, SOCK_STREAM, 0, &fds) == 0)
+        let (host, guest) = (fds[0], fds[1])
+        UnixSocket.configure(guest, readTimeout: nil)  // as LineServer does for real connections
+        defer { close(host) }
+        Thread.detachNewThread {
+            _ = UnixSocket.readLine(guest)
+            _ = UnixSocket.writeAll(Data(answer.utf8), to: guest)
+            close(guest)
+        }
+        let back = tmp.url.appendingPathComponent("back")
+        let error = #expect(throws: PaddockError.self) { try GuestAgent.askToGet("a", to: back, over: host) }
+        #expect(error?.message.contains(reason) == true, "\(error?.message ?? "")")
+        #expect(!FileManager.default.fileExists(atPath: back.path))
+        server.stop()
+    }
 }
