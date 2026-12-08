@@ -46,6 +46,26 @@ import Testing
         #expect(MacStatus(name: "Empty", image: nil, online: true, usage: nil, slots: []).imageSlots.isEmpty)
     }
 
+    @Test func countsEachImageAcrossTheOnlineMacs() {
+        func slot(_ number: Int, _ state: String, _ image: String?) -> ControlLink.SlotReport {
+            var slot = ControlLink.SlotReport(number: number, emptyReason: nil, assigned: false, warm: true, vm: nil, image: image)
+            slot.state = state
+            return slot
+        }
+        let studio = MacStatus(name: "Studio", image: nil, online: true, usage: nil,
+                               slots: [slot(1, "warm", "golden"), slot(2, "assigned", "ubuntu")])
+        // A Mac before several images: its slots are its one image's.
+        let mini = MacStatus(name: "Mini", image: "golden", online: true, usage: nil,
+                             slots: [slot(1, "warm", nil), slot(2, "cold", nil)])
+        let gone = MacStatus(name: "Laptop", image: "windows", online: false, usage: nil, slots: [slot(1, "warm", nil)])
+        var golden = ImageSlots(image: "golden")
+        (golden.warm, golden.cold) = (2, 1)
+        var ubuntu = ImageSlots(image: "ubuntu")
+        ubuntu.assigned = 1
+        #expect(ImageSlots.across([studio, mini, gone]) == [golden, ubuntu])
+        #expect(ImageSlots.across([]).isEmpty)
+    }
+
     @Test func listsThisLoginsPoolVMsThenThisMacsOwn() {
         func slot(_ number: Int, _ state: String, _ vm: String?, yours: Bool? = nil, pool: Bool? = nil) -> ControlLink.SlotReport {
             var slot = ControlLink.SlotReport(number: number, emptyReason: nil, assigned: false, warm: true, vm: vm)

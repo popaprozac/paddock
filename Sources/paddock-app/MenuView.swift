@@ -17,7 +17,7 @@ struct MenuView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
-                if !model.held.isEmpty || model.vmError != nil {
+                if !model.held.isEmpty || model.vmError != nil || model.acquiring != nil || model.images?.isEmpty == false {
                     yourVMs
                     Divider()
                 }
@@ -88,17 +88,38 @@ struct MenuView: View {
         }
     }
 
-    /// This login's pool VMs and this Mac's own: View, Watch and Release run the bundled CLI.
+    /// This login's pool VMs and this Mac's own, and New VM: each runs the bundled CLI.
     private var yourVMs: some View {
         Section(title: "Your VMs") {
             ForEach(model.held) { vm in
                 HeldRow(vm: vm, viewing: model.viewing.contains(vm.vm), releasing: model.releasing == vm.vm,
                         idle: model.releasing == nil) { watch in
-                    model.view(vm, watch: watch)
+                    model.view(vm.vm, local: vm.local, watch: watch)
                 } release: {
                     guard confirmRelease(vm) else { return }
                     Task { await model.release(vm) }
                 }
+            }
+            if let acquiring = model.acquiring {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    ProgressView().controlSize(.small)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Getting a \(acquiring.image) VM…").font(.callout)
+                        if let note = acquiring.note {
+                            Text(Self.sentence(note)).font(.caption).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    Spacer()
+                    Button("Cancel", action: model.cancelAcquire).controlSize(.small).disabled(!acquiring.started)
+                }
+            } else if let images = model.images, !images.isEmpty {
+                Menu("New VM") {
+                    ForEach(images, id: \.image) { image in
+                        Button("\(image.image) (\(Self.summary(image)))") { Task { await model.acquire(image.image) } }
+                    }
+                }
+                .fixedSize()
             }
             if let error = model.vmError {
                 Text(Self.sentence(error)).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)

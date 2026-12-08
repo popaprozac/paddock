@@ -50,6 +50,22 @@ extension MacStatus {
     }
 }
 
+extension ImageSlots {
+    /// Each image's slots across the online Macs, in the order the images first appear: what the
+    /// menu bar app offers a new VM of.
+    public static func across(_ macs: [MacStatus]) -> [ImageSlots] {
+        // A slot that names no image is its own Mac's one image, as in imageSlots.
+        let slots = macs.filter(\.online).flatMap { mac in
+            mac.slots.map { slot in
+                var slot = slot
+                slot.image = slot.image ?? mac.image
+                return slot
+            }
+        }
+        return MacStatus(name: "", image: nil, online: true, usage: nil, slots: slots).imageSlots
+    }
+}
+
 /// A VM this Mac's user holds, as the menu bar app lists it: one the pool handed to this login,
 /// on any Mac, or one handed out on this Mac without the pool.
 public struct HeldVM: Equatable, Sendable, Identifiable {

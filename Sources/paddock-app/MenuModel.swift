@@ -45,6 +45,27 @@ final class MenuModel {
         let macs: [MacStatus]? = if case let .ready(pool) = pool { pool.macs } else { nil }
         return HeldVM.list(pool: macs, thisMac: here)
     }
+    /// What New VM offers: the pool's images when logged in, else this Mac's, as the CLI picks;
+    /// nil while there's nothing to read them from.
+    var images: [ImageSlots]? {
+        switch pool {
+        case nil: if serving, case let .ready(mac) = thisMac { mac.imageSlots } else { nil }
+        case let .ready(pool)?: ImageSlots.across(pool.macs)
+        default: nil
+        }
+    }
+
+    /// A New VM while the CLI waits for one: the image, the pool's last note, and whether it can
+    /// be cancelled yet.
+    struct Acquiring {
+        var image: String
+        var note: String?
+        var started = false
+    }
+    private(set) var acquiring: Acquiring?
+    @ObservationIgnored private var acquireProcess: Process?
+    @ObservationIgnored private var acquireCancelled = false
+
     /// VMs with a window from this app's View or Watch open.
     private(set) var viewing: Set<String> = []
     /// The VM being released, while that runs, and why the last view or release failed.
@@ -164,19 +185,60 @@ final class MenuModel {
 
     /// Opens the CLI's window onto `vm`, to drive it or, with `watch`, only to follow it. The VM
     /// stays held after the window closes.
-    func view(_ vm: HeldVM, watch: Bool) {
-        guard !viewing.contains(vm.vm) else { return }
-        viewing.insert(vm.vm)
+    func view(_ vm: String, local: Bool, watch: Bool) {
+        guard !viewing.contains(vm) else { return }
+        viewing.insert(vm)
         vmError = nil
         Task {
             do {
-                let result = try await Helper.run(["view", vm.vm] + (watch ? ["--watch"] : []) + (vm.local ? ["--local"] : []))
+                let result = try await Helper.run(["view", vm] + (watch ? ["--watch"] : []) + (local ? ["--local"] : []))
                 if result.status != 0 { vmError = result.failure }
             } catch {
                 vmError = Self.message(error)
             }
-            viewing.remove(vm.vm)
+            viewing.remove(vm)
         }
+    }
+
+    /// Takes a VM of `image` with the CLI, which waits for one to be free, then opens its view if
+    /// it has a screen.
+    func acquire(_ image: String) async {
+        guard acquiring == nil else { return }
+        acquiring = Acquiring(image: image)
+        acquireCancelled = false
+        vmError = nil
+        do {
+            let result = try await Helper.run(["acquire", "--json", "--image", image], started: { process in
+                Task { @MainActor in
+                    self.acquireProcess = process
+                    self.acquiring?.started = true
+                }
+            }, onLine: { line in
+                let note = line.hasPrefix("paddock: ") ? String(line.dropFirst("paddock: ".count)) : line
+                Task { @MainActor in self.acquiring?.note = note }
+            })
+            if acquireCancelled {
+                // Stopped while it waited: serve and the control plane drop a waiter that hung up.
+            } else if result.status != 0 {
+                vmError = result.failure
+            } else {
+                let answer = try JSONDecoder().decode(ServeResponse.self, from: Data(result.output.utf8))
+                if answer.screen == true, let vm = answer.vm {
+                    view(vm, local: false, watch: false)  // as acquire, the CLI picks the pool when logged in
+                }
+            }
+        } catch {
+            vmError = Self.message(error)
+        }
+        acquiring = nil
+        acquireProcess = nil
+        await refreshIfOpen()
+    }
+
+    /// Stops the CLI's acquire while it waits.
+    func cancelAcquire() {
+        acquireCancelled = true
+        acquireProcess?.terminate()
     }
 
     /// Gives `vm` back with the CLI, which wipes it.
@@ -191,7 +253,12 @@ final class MenuModel {
             vmError = Self.message(error)
         }
         releasing = nil
-        await refresh()
+        await refreshIfOpen()
+    }
+
+    /// Reads again if the menu is open: a read with it closed would open a pool link nothing closes.
+    private func refreshIfOpen() async {
+        if reading != nil { await refresh() }
     }
 
     enum Action: String {
