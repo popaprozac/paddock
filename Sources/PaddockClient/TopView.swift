@@ -50,6 +50,32 @@ extension MacStatus {
     }
 }
 
+/// A VM this Mac's user holds, as the menu bar app lists it: one the pool handed to this login,
+/// on any Mac, or one handed out on this Mac without the pool.
+public struct HeldVM: Equatable, Sendable, Identifiable {
+    public var vm: String
+    public var image: String
+    public var mac: String
+    public var age: Int?     // seconds since it was handed out
+    public var local: Bool   // handed out on this Mac, not through the pool: the CLI needs --local
+    public var id: String { vm }
+
+    /// This login's VMs in `pool`, then this Mac's own hand-outs. A local slot that went out through
+    /// the pool, or that doesn't say (a serve before the flag), is left out: it may be another
+    /// client's, which a local release would take away.
+    public static func list(pool: [MacStatus]?, thisMac: MacStatus?) -> [HeldVM] {
+        func held(on mac: MacStatus, local: Bool, where mine: (ControlLink.SlotReport) -> Bool) -> [HeldVM] {
+            mac.slots.compactMap { slot in
+                guard slot.state == "assigned", let vm = slot.vm, mine(slot) else { return nil }
+                return HeldVM(vm: vm, image: slot.image ?? mac.image ?? "-", mac: mac.name, age: slot.age, local: local)
+            }
+        }
+        let pooled = (pool ?? []).filter(\.online).flatMap { held(on: $0, local: false) { $0.yours == true } }
+        let local = thisMac.map { held(on: $0, local: true) { $0.pool == false } } ?? []
+        return pooled + local
+    }
+}
+
 /// `paddock top`'s screen, as lines: a summary, then a row per Mac, then a row per slot.
 public enum TopView {
     public static func lines(of macs: [MacStatus], from source: String, waiting: Int? = nil, width: Int) -> [String] {

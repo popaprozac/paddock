@@ -2,7 +2,7 @@ import AppKit
 import PaddockCore
 import SwiftUI
 
-/// The menu bar popover: this Mac's serve, then the pool. Read-only.
+/// The menu bar popover: the VMs you hold, this Mac's serve, then the pool.
 struct MenuView: View {
     let model: MenuModel
     @State private var loginShown = false
@@ -17,6 +17,10 @@ struct MenuView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
+                if !model.held.isEmpty || model.vmError != nil {
+                    yourVMs
+                    Divider()
+                }
                 thisMac
                 Divider()
                 if !model.agents.isEmpty {
@@ -82,6 +86,36 @@ struct MenuView: View {
         case .loading: "Pool"
         case .failed: "Pool unreachable"
         }
+    }
+
+    /// This login's pool VMs and this Mac's own: View, Watch and Release run the bundled CLI.
+    private var yourVMs: some View {
+        Section(title: "Your VMs") {
+            ForEach(model.held) { vm in
+                HeldRow(vm: vm, viewing: model.viewing.contains(vm.vm), releasing: model.releasing == vm.vm,
+                        idle: model.releasing == nil) { watch in
+                    model.view(vm, watch: watch)
+                } release: {
+                    guard confirmRelease(vm) else { return }
+                    Task { await model.release(vm) }
+                }
+            }
+            if let error = model.vmError {
+                Text(Self.sentence(error)).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    /// A release wipes the VM, and a script or agent on this Mac may hold it, by this login or
+    /// without the pool: ask first.
+    private func confirmRelease(_ vm: HeldVM) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = "Release \(vm.vm)?"
+        alert.informativeText = "It goes back to \(vm.local ? "this Mac's serve" : "the pool") and is wiped, with any work in it. A script or agent on this Mac may be using it."
+        alert.addButton(withTitle: "Release")
+        alert.addButton(withTitle: "Cancel")
+        NSApplication.shared.activate()
+        return alert.runModal() == .alertFirstButtonReturn
     }
 
     @ViewBuilder private var thisMac: some View {
@@ -334,6 +368,53 @@ private struct AgentRow: View {
         case .stopped: .red
         default: .gray
         }
+    }
+}
+
+/// A VM you hold: its image, Mac and time in use, with View, and Watch and Release in a menu.
+private struct HeldRow: View {
+    let vm: HeldVM
+    let viewing: Bool
+    let releasing: Bool
+    let idle: Bool
+    let view: (_ watch: Bool) -> Void
+    let release: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Circle().fill(Color.blue).frame(width: 7, height: 7)
+                Text(vm.vm).font(.callout.monospaced()).lineLimit(1).truncationMode(.middle)
+                Spacer()
+                if releasing {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Button("View") { view(false) }.controlSize(.small).disabled(viewing)
+                    Menu {
+                        Button("Watch") { view(true) }.disabled(viewing)
+                        Divider()
+                        Button("Release…", action: release)
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .disabled(!idle)
+                }
+            }
+            Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        }
+        .help(vm.local ? "Handed out on this Mac, not through the pool" : "Handed out to this login by the pool")
+    }
+
+    /// "golden on Studio · 4m 12s · open in a window"
+    private var detail: String {
+        var parts = ["\(vm.image) on \(vm.mac)"]
+        if let age = vm.age { parts.append(TopView.age(age)) }
+        if vm.local { parts.append("local") }
+        if viewing { parts.append("open in a window") }
+        return parts.joined(separator: " · ")
     }
 }
 

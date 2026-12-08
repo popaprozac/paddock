@@ -38,6 +38,19 @@ final class MenuModel {
         var id: String { agent.label }
     }
 
+    /// The VMs this Mac's user holds: this login's in the pool, then this Mac's own.
+    var held: [HeldVM] {
+        guard !homeMissing else { return [] }
+        let here: MacStatus? = if serving, case let .ready(mac) = thisMac { mac } else { nil }
+        let macs: [MacStatus]? = if case let .ready(pool) = pool { pool.macs } else { nil }
+        return HeldVM.list(pool: macs, thisMac: here)
+    }
+    /// VMs with a window from this app's View or Watch open.
+    private(set) var viewing: Set<String> = []
+    /// The VM being released, while that runs, and why the last view or release failed.
+    private(set) var releasing: String?
+    private(set) var vmError: String?
+
     /// Logging in or out, while that runs, and why the last try failed.
     private(set) var loggingIn = false
     private(set) var loginError: String?
@@ -146,6 +159,38 @@ final class MenuModel {
             loginError = Self.message(error)
         }
         loggingIn = false
+        await refresh()
+    }
+
+    /// Opens the CLI's window onto `vm`, to drive it or, with `watch`, only to follow it. The VM
+    /// stays held after the window closes.
+    func view(_ vm: HeldVM, watch: Bool) {
+        guard !viewing.contains(vm.vm) else { return }
+        viewing.insert(vm.vm)
+        vmError = nil
+        Task {
+            do {
+                let result = try await Helper.run(["view", vm.vm] + (watch ? ["--watch"] : []) + (vm.local ? ["--local"] : []))
+                if result.status != 0 { vmError = result.failure }
+            } catch {
+                vmError = Self.message(error)
+            }
+            viewing.remove(vm.vm)
+        }
+    }
+
+    /// Gives `vm` back with the CLI, which wipes it.
+    func release(_ vm: HeldVM) async {
+        guard releasing == nil else { return }
+        releasing = vm.vm
+        vmError = nil
+        do {
+            let result = try await Helper.run(["release", vm.vm] + (vm.local ? ["--local"] : []))
+            if result.status != 0 { vmError = result.failure }
+        } catch {
+            vmError = Self.message(error)
+        }
+        releasing = nil
         await refresh()
     }
 
