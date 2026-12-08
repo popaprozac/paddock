@@ -13,7 +13,7 @@ the host refuses to send one:
 
 | Request | Answer |
 | --- | --- |
-| `{"op":"health"}` | `{"version":"0.6.1"}` |
+| `{"op":"health"}` | `{"version":"0.6.2"}` |
 | `{"op":"run","command":"..."}` | `{"output":"..."}` for each line of the command's combined stdout and stderr, then `{"exit":N}` |
 | `{"op":"run","command":"...","as":"root"}` | The same, with the command run as root |
 | `{"op":"put","name":"...","size":N}` followed by N bytes | `{"exit":0}` once the file is stored |
@@ -24,13 +24,19 @@ the host refuses to send one:
 Assistant, in its home folder, with stdin closed. With `"as":"root"` it runs as root instead,
 also in a login shell, which paddock asks for only while it builds an image; since the agent
 answers only the host, nothing in the guest can ask. An agent before 0.6.0 ignores `as` and runs
-the command as the account. Output lines over 8 KB are split. `put` and
-`get` work on files in that account's `~/paddock` folder, named by one plain path component, up
-to 4 GiB; the account itself reads and writes them, never the root agent, and stored files are
+the command as the account. Output lines over 8 KB are split, never inside a UTF-8 character. A
+program the command leaves running, as with `daemon &`, keeps the output open, so the agent answers
+with the command's exit status once the output closes or 1 s after the command exits, whichever
+comes first. It goes on reading what the program prints after that and drops it, so the program
+isn't killed writing to a closed pipe. An agent before 0.6.2 waited for such a program to end,
+didn't split a long line that ended in a newline, which the host then couldn't read, and could
+split inside a character. `put` and `get` work on files in that account's `~/paddock` folder,
+named by one plain path component, up to 4 GiB; the account itself reads and writes them, never the root agent, and stored files are
 readable only by it. A `put` the guest can't store, as on a full disk, fails saying so, and the
 agent goes on; one before 0.6.1 was killed by it, and launchd restarted it, which cut off every
 command running through it. The host refuses a `get` larger than it asked for and deletes a
-partial file. `paddock cp` stages files there under a name of its own, and moves them to or from
+partial file, and the agent stops reading the file once the host has gone; one before 0.6.2 read
+the rest of it, and let a combining mark after a `/` or a leading `.` through in a name. `paddock cp` stages files there under a name of its own, and moves them to or from
 the path asked for with the guest's own shell, as the account.
 
 When it starts, before the user logs in, the agent copies the user's per-host preferences into
@@ -46,7 +52,7 @@ logs in to the guest, where the accessibility API can see apps. It listens only 
 
 | Request | Answer |
 | --- | --- |
-| `{"op":"health"}` | `{"version":"0.2.3"}` |
+| `{"op":"health"}` | `{"version":"0.2.4"}` |
 | `{"op":"axtree"}` | `{"output":"..."}` for each line of the focused app's accessibility tree as JSON, then `{"exit":0}` |
 | `{"op":"state"}` | `{"output":"desktop"}` once loginwindow has no window on screen, then `{"exit":0}` |
 | `{"op":"front"}` | `{"output":"Finder, in place of Accessibility"}` when it made Finder the app in front, or else the app in front, then `{"exit":0}` |
@@ -68,7 +74,8 @@ Each element of the tree has its role, its subrole, title, value, description an
 it has them, whether it is enabled and focused, its frame as x, y, width and height in screen
 points from the top left of the display, and its children. An element whose frame isn't a finite
 rectangle, as an app's null rectangle isn't, has no frame; a helper before 0.2.2 quits on one
-instead, and `axtree` fails while that app is in front. Text is cut at 500 characters, and a
+instead, and `axtree` fails while that app is in front. Text is cut at 500 Unicode scalars, so
+text heavy with combining marks is cut too, where a helper before 0.2.4 counted characters, and a
 tree stops at 5,000 elements and 50 levels. Reading other apps needs the Accessibility
 permission, which macOS grants per binary: `axtree` fails until paddock-session is allowed in
 System Settings > Privacy & Security > Accessibility.
@@ -81,13 +88,15 @@ stages it in the `guest` folder's `linux` folder with `paddock-guestd.service`, 
 installs both from its cloud-init seed (see [Linux images](golden-images.md#linux-images)): the
 binary at `/usr/local/libexec/paddock-guestd` and the unit in `/etc/systemd/system`, enabled.
 systemd runs the agent as root and starts it again if it exits. It logs to the journal. Its
-`health` answers `{"version":"0.1.2"}`. Where it differs from the macOS agent:
+`health` answers `{"version":"0.1.3"}`. Where it differs from the macOS agent:
 
 - `run` uses a login bash (`bash -l`) as the account with uid 1000, in its home folder, with
   stdin closed, and with `"as":"root"` as root in `/root`. A command that a signal ends exits with
   128 plus the signal's number, as a shell reports it. Each command runs in a process group of its
   own, so one that signals its group, as `trap 'kill 0' EXIT` does, ends only itself; an agent
-  before 0.1.2 was ended with it, which cut off every command running through it.
+  before 0.1.2 was ended with it, which cut off every command running through it. A program the
+  command leaves running is handled as on macOS; an agent before 0.1.3 waited for it to end, and
+  could split output inside a UTF-8 character.
 - A `put` the guest can't store fails saying so, as on macOS; an agent before 0.1.2 said instead
   that the upload stopped short.
 - `state` answers `{"output":"network"}` once an interface other than loopback has an IPv4
@@ -134,7 +143,7 @@ installs it at `C:\Program Files\paddock\paddock-guestd.exe` as the Windows serv
 `paddock-guestd` (see [Windows images](golden-images.md#windows-images)). The service runs it as
 SYSTEM from boot, and the service manager starts it again a second after it dies or stops with an
 error, as it does when vsock isn't up yet early in a boot. Its log goes nowhere yet. Its `health`
-answers `{"version":"0.5.1"}`; an agent before 0.5.0 ran from a scheduled task that never started
+answers `{"version":"0.5.2"}`; an agent before 0.5.0 ran from a scheduled task that never started
 it again. Where it differs from the Linux agent:
 
 - `run` uses `cmd.exe /d /s /c` as the account signed in at the console, with its environment, in
@@ -145,7 +154,9 @@ it again. Where it differs from the Linux agent:
   a workload runs can act as an administrator in its own VM, which is wiped when it is released.
   What the account opens by clicking still gets the filtered token, and Windows stops some input
   from a standard window to an elevated one, such as dragging a file onto it. With `"as":"root"` a
-  command runs as SYSTEM. Output comes back without its CR LF line endings.
+  command runs as SYSTEM. Output comes back without its CR LF line endings. A program the command
+  leaves running, as with `start /b`, is handled as on macOS; an agent before 0.5.2 waited for it
+  to end, and could split output inside a UTF-8 character.
 - `put` and `get` work on files in the account's `%USERPROFILE%\paddock` folder. The agent opens
   them while it impersonates the account, never as SYSTEM, so a link planted in the folder
   reaches only what the account could reach. Files take the profile's permissions: the account,
