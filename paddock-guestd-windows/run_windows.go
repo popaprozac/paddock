@@ -1,9 +1,7 @@
 package main
 
 import (
-	"bytes"
 	"fmt"
-	"io"
 	"os"
 	"sync"
 	"time"
@@ -12,9 +10,10 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// Output lines longer than this are split, so every answer line stays well under the 64 KB the
-// host's reader accepts even after JSON escaping.
-const outputChunk = 8 * 1024
+// outputGrace is how long run waits, once the command has exited, for the end of its output. A
+// program the command left running, as with `start /b`, keeps the output open, so run answers
+// without waiting for it.
+const outputGrace = time.Second
 
 // starting serializes process creation: a child inherits every inheritable handle, so a pipe's
 // write end is inheritable only while its own process starts, and two starts at once would hand
@@ -22,7 +21,9 @@ const outputChunk = 8 * 1024
 var starting sync.Mutex
 
 // run runs `command` through cmd.exe, as the account signed in at the console, on its desktop, or
-// as SYSTEM with root, and streams its output and error as lines.
+// as SYSTEM with root, and streams its output and error as lines. Output still open outputGrace
+// after the command exits is read and dropped until it closes, so a program left running doesn't
+// fail writing to a closed pipe.
 func run(command string, root bool, out *answerer) response {
 	system, err := windows.GetSystemDirectory()
 	if err != nil {
@@ -33,9 +34,30 @@ func run(command string, root bool, out *answerer) response {
 		return failed("can't start the command: " + err.Error())
 	}
 	defer windows.CloseHandle(process)
-	streamLines(reader, out)
-	reader.Close()
-	return exited(int(int32(wait(process))))
+	var mu sync.Mutex
+	stopped := false
+	send := func(rs ...response) {
+		mu.Lock()
+		defer mu.Unlock()
+		if !stopped {
+			out.send(rs...)
+		}
+	}
+	done := make(chan struct{})
+	go func() {
+		streamLines(reader, send)
+		reader.Close()
+		close(done)
+	}()
+	status := int(int32(wait(process)))
+	select {
+	case <-done:
+	case <-time.After(outputGrace):
+		mu.Lock()
+		stopped = true
+		mu.Unlock()
+	}
+	return exited(status)
 }
 
 // startPiped starts the program at appPath with the command line commandLine, as start does,
@@ -134,37 +156,6 @@ func consoleUserToken() (windows.Token, error) {
 		}
 	}
 	return token, nil
-}
-
-// streamLines sends what `r` gives as lines without their CR LF, splitting any over outputChunk,
-// and sends all the lines one read brings at once.
-func streamLines(r io.Reader, out *answerer) {
-	buf := make([]byte, 64*1024)
-	var pending []byte
-	for {
-		n, err := r.Read(buf)
-		pending = append(pending, buf[:n]...)
-		var lines []response
-		for {
-			i := bytes.IndexByte(pending, '\n')
-			if i >= 0 && i <= outputChunk {
-				lines = append(lines, output(bytes.TrimSuffix(pending[:i], []byte("\r"))))
-				pending = pending[i+1:]
-			} else if len(pending) > outputChunk {
-				lines = append(lines, output(pending[:outputChunk]))
-				pending = pending[outputChunk:]
-			} else {
-				break
-			}
-		}
-		out.send(lines...)
-		if err != nil {
-			if len(pending) > 0 {
-				out.send(output(bytes.TrimSuffix(pending, []byte("\r"))))
-			}
-			return
-		}
-	}
 }
 
 var procSetSystemTime = windows.NewLazySystemDLL("kernel32.dll").NewProc("SetSystemTime")
