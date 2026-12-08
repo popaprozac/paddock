@@ -85,12 +85,14 @@ enum AXTree {
         return value
     }
 
-    /// A string or number attribute as text, cut to `maxText` characters; nil when empty.
+    /// A string or number attribute as text, cut to `maxText` Unicode scalars, so text made of
+    /// a few characters with thousands of combining marks is cut too; nil when empty.
     static func text(_ element: AXUIElement, _ name: String) -> String? {
         let value = attribute(element, name)
         let string = (value as? String) ?? (value as? NSNumber)?.stringValue
         guard let string, !string.isEmpty else { return nil }
-        return string.count > maxText ? String(string.prefix(maxText)) + "…" : string
+        let scalars = string.unicodeScalars
+        return scalars.count > maxText ? String(scalars.prefix(maxText)) + "…" : string
     }
 
     static func geometry<T>(_ element: AXUIElement, _ name: String, _ type: AXValueType) -> T? {
