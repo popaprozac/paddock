@@ -16,9 +16,13 @@ extension GuestAgent {
         getpwnam(user).map { String(cString: $0.pointee.pw_dir) + "/paddock" }
     }
 
-    /// One plain path component, so a request can't name anything outside the folder.
+    /// One plain path component, so a request can't name anything outside the folder. It checks
+    /// bytes, as the file system reads the name: a Character check misses a "/" or a leading "."
+    /// that a combining mark follows.
     static func isFileName(_ name: String) -> Bool {
-        !name.isEmpty && name.utf8.count <= 255 && !name.hasPrefix(".") && !name.contains("/") && !name.contains("\0")
+        let bytes = name.utf8
+        return !bytes.isEmpty && bytes.count <= 255 && bytes.first != UInt8(ascii: ".")
+            && !bytes.contains(UInt8(ascii: "/")) && !bytes.contains(0)
     }
 
     /// Agent side of `put`: stores the `size` bytes that follow the request as `name`, with
@@ -67,7 +71,11 @@ extension GuestAgent {
         }
         let reader = output.fileHandleForReading
         while case let chunk = reader.availableData, !chunk.isEmpty {
-            responder.send(Response(chunk: chunk.count).line, then: chunk)
+            guard responder.send(Response(chunk: chunk.count).line, then: chunk) else {
+                process.terminate()  // the host has gone, so stop reading the file
+                process.waitUntilExit()
+                return Response(error: "the host stopped reading '\(name)'")
+            }
         }
         process.waitUntilExit()
         return process.terminationStatus == 0 ? Response(exit: 0) : Response(error: "can't read '\(name)' in the guest")
