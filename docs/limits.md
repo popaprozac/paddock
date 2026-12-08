@@ -99,3 +99,8 @@
 - `paddock cp` and the MCP copy tools copy files, not folders. Through the pool a file is at most
   1 GB, and the Mac it's copied to holds a file coming out of a VM in memory until all of it is
   there.
+- A command, for `exec`, `task`, the MCP `run_command` tool or an image's build step, can be a
+  little under 64 KB: `serve` and the guest agents read at most 65,535 bytes of one request,
+  which holds the command as JSON, where a quote, backslash, slash or newline takes two bytes. A
+  longer one fails before it's sent, saying so. Put a long command in a script, copy that in
+  with `paddock cp` and run the script.

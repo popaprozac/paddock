@@ -23,6 +23,7 @@ public enum LineClient {
     /// Sends `line` and passes each line of the answer to `onLine` until the server closes the
     /// connection or `onLine` returns false.
     public static func stream(_ line: String, to path: String, onLine: (String) throws -> Bool) throws {
+        try UnixSocket.checkRequest(line)
         let fd = try UnixSocket.connect(path)
         defer { close(fd) }
         UnixSocket.writeLine(line, to: fd)
@@ -132,6 +133,17 @@ package enum UnixSocket {
             line.append(byte)
         }
         return nil
+    }
+
+    /// Throws for a request line too long to be read. `readLine` above, which serve and the macOS
+    /// agent read requests with, and the Linux and Windows agents all stop at 64 KB and close the
+    /// connection without answering.
+    package static func checkRequest(_ line: String) throws {
+        let size = line.utf8.count
+        guard size >= 64 * 1024 else { return }
+        throw PaddockError(
+            "this request is \(size.formatted()) bytes, over the \((64 * 1024 - 1).formatted()) paddock serve and the guest agents read; "
+                + "put a long command in a script, copy it in with paddock cp and run the script")
     }
 
     package static func writeLine(_ line: String, to fd: Int32) {

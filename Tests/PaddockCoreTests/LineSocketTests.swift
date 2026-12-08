@@ -165,6 +165,18 @@ import Testing
         #expect(stopped.withLock { $0 })
     }
 
+    /// The size check agrees with the server's reader: the longest line it lets through gets an
+    /// answer, and one byte more is refused with a clear error instead of going unanswered.
+    @Test func refusesALineTooLongForTheServerBeforeSending() throws {
+        let path = socketPath()
+        let server = try LineServer(path: path, queue: queue) { line, responder in responder.finish("\(line.utf8.count)") }
+        let longest = String(repeating: "x", count: 64 * 1024 - 1)
+        #expect(try LineClient.send(longest, to: path) == "65535")
+        let error = #expect(throws: PaddockError.self) { try LineClient.send(longest + "x", to: path) }
+        #expect(error?.message.contains("paddock cp") == true, "\(error?.message ?? "")")
+        withExtendedLifetime(server) {}
+    }
+
     @Test func clientFailsWithoutAServer() {
         #expect(throws: PaddockError.self) { try LineClient.send("x", to: socketPath()) }
     }

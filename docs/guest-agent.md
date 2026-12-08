@@ -7,8 +7,9 @@ vsock port 52525 and answers only the host: a process in the guest can reach the
 vsock ports, so the agent closes, unread, any connection that doesn't come from the host's vsock
 address (CID 2), and logs it. An image whose agent is older than 0.5.1, or whose
 `paddock-session` is older than 0.2.1, answers its own guest too: reinstall the guest agent in it
-to close that. Each connection carries one request line of JSON and gets one or more answer lines
-back:
+to close that. Each connection carries one request line of JSON, at most 65,535 bytes before its
+newline, and gets one or more answer lines back. Every agent drops a longer request unanswered, so
+the host refuses to send one:
 
 | Request | Answer |
 | --- | --- |
