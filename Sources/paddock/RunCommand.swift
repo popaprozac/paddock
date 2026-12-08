@@ -66,7 +66,8 @@ struct Run: ParsableCommand {
     /// Runs on the main thread before any run loop starts; see `Entry`.
     func run() throws {
         let bundle = try PaddockHome.fromEnvironment().bundle(named: name)
-        let sharing = share.map { URL(fileURLWithPath: $0, isDirectory: true).standardizedFileURL }
+        // Resolved, so a link to the folder (such as the one build.sh leaves to the guest folder) shares the folder.
+        let sharing = share.map { URL(fileURLWithPath: $0, isDirectory: true).standardizedFileURL.resolvingSymlinksInPath() }
         let config = try bundle.readConfig()
         if !config.isMac {
             guard provision == nil, !recovery else {

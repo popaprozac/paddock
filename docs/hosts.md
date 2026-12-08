@@ -108,6 +108,13 @@ VMs as it stops, and the new one fills the slots again:
 launchctl kickstart -k gui/$(id -u)/dev.paddock.serve
 ```
 
+`Paddock.app` does the same from its menu: under At login it shows whether `serve` is running and
+since when, and has Start, Stop, Restart and Show Log, with a note when the binary at its path is
+newer than the one running, as after a build. Stop and Restart ask first while a VM is in use,
+since `serve` deletes its VMs as it stops. Move to This App points the plist at the app's own
+`paddock` and changes nothing else, then loads it again, which restarts `serve`. Stop unloads it
+until you start it again or log in again; to stop it for good, delete the plist.
+
 To run the control plane at login too, see
 [Running it on a Mac at login](control-plane.md#running-it-on-a-mac-at-login).
 

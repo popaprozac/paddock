@@ -13,9 +13,20 @@ struct Paddock: AsyncParsableCommand {
         subcommands: [Install.self, Run.self, Clone.self, Bench.self, Serve.self, Acquire.self, Exec.self, RunTask.self, Copy.self, Screenshot.self, AXTreeCommand.self, Click.self, TypeText.self, Key.self, Scroll.self, Release.self, Renew.self, Show.self, Hide.self, View.self, MCPCommand.self, Init.self, Build.self, GrantCommand.self, Login.self, Logout.self, Join.self, Leave.self, Offer.self, Hosts.self, Top.self, Askpass.self]
     )
 
-    /// This binary, which scripts/build.sh puts paddock-net and the guest folder next to. Not from
-    /// argv[0], which is only "paddock" when a shell found it on PATH.
+    /// This binary, which scripts/build.sh puts in Paddock.app's Contents/Helpers with paddock-net
+    /// beside it. Not from argv[0], which is only "paddock" when a shell found it on PATH.
     static let binary = (Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0])).resolvingSymlinksInPath()
+
+    /// The guest agents' files: a 'guest' folder beside this binary, else the bundle's
+    /// Contents/Resources/guest, where scripts/build.sh puts it.
+    static var guestFolder: URL { guestFolder(besides: binary) }
+
+    static func guestFolder(besides binary: URL) -> URL {
+        let folder = binary.deletingLastPathComponent()
+        let beside = folder.appendingPathComponent("guest", isDirectory: true)
+        if FileManager.default.fileExists(atPath: beside.path) { return beside }
+        return folder.deletingLastPathComponent().appendingPathComponent("Resources/guest", isDirectory: true)
+    }
 }
 
 /// Process entry point.

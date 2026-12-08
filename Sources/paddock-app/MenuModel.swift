@@ -23,6 +23,25 @@ final class MenuModel {
     private(set) var serving = true
     /// The pool, or nil when this Mac isn't logged in to a control plane.
     private(set) var pool: Reading<Pool>?
+    /// The chosen paddock home isn't there, so there's nothing to read.
+    private(set) var homeMissing = false
+
+    /// serve and the control plane as LaunchAgents, each that has a plist.
+    struct Agent: Identifiable {
+        let agent: LoginAgent
+        let name: String
+        var status: LoginAgent.Status
+        /// It runs this app's own binary, through links or not.
+        var runsThisApp: Bool
+        /// The binary at its path is newer than the process running: a restart runs the new build.
+        var newerBuild: Bool
+        var id: String { agent.label }
+    }
+
+    private(set) var agents: [Agent] = []
+    /// The label of the agent being started, stopped or moved, while that runs.
+    private(set) var changing: String?
+    private(set) var agentError: String?
 
     @ObservationIgnored private let local = StatusWatcher(pool: nil)
     @ObservationIgnored private var poolWatcher: (identity: ControlIdentity, watcher: StatusWatcher)?
@@ -48,6 +67,13 @@ final class MenuModel {
     }
 
     func refresh() async {
+        await readAgents()
+        homeMissing = AppHome.isMissing
+        if homeMissing {
+            poolWatcher?.watcher.close()
+            poolWatcher = nil
+            return
+        }
         let home = PaddockHome.fromEnvironment()
         serving = FileManager.default.fileExists(atPath: home.socketURL.path)
         if serving {
@@ -81,6 +107,55 @@ final class MenuModel {
         } catch {
             pool = .failed(Self.message(error))
         }
+    }
+
+    enum Action: String {
+        case start = "Start", stop = "Stop", restart = "Restart", move = "Move to This App"
+    }
+
+    /// Runs `action` on `agent` off the main thread, then reads the agents again.
+    func perform(_ action: Action, on agent: LoginAgent) async {
+        guard changing == nil else { return }
+        changing = agent.label
+        agentError = nil
+        let helper = Self.helperURL(agent)
+        let bundleID = Bundle.main.bundleIdentifier ?? "io.github.popaprozac.paddock"
+        do {
+            try await Task.detached {
+                switch action {
+                case .start: try agent.start()
+                case .stop: try agent.stop()
+                case .restart: try agent.restart()
+                case .move: try agent.move(to: helper, bundleID: bundleID)
+                }
+            }.value
+        } catch {
+            agentError = Self.message(error)
+        }
+        changing = nil
+        await readAgents()
+    }
+
+    /// Where this app keeps the agent's binary.
+    nonisolated static func helperURL(_ agent: LoginAgent) -> URL {
+        Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/\(agent.helper)")
+    }
+
+    private func readAgents() async {
+        agents = await Task.detached {
+            [(LoginAgent.serve, "serve"), (LoginAgent.control, "Control plane")].compactMap { agent, name in
+                let status = agent.status()
+                if status.state == .notSetUp { return nil }
+                let helper = Self.helperURL(agent).resolvingSymlinksInPath().path
+                let program = status.program.map { URL(fileURLWithPath: $0).resolvingSymlinksInPath().path }
+                var newer = false
+                if case let .running(_, since?) = status.state, let program,
+                   let built = (try? FileManager.default.attributesOfItem(atPath: program))?[.modificationDate] as? Date {
+                    newer = built > since
+                }
+                return Agent(agent: agent, name: name, status: status, runsThisApp: program == helper, newerBuild: newer)
+            }
+        }.value
     }
 
     private static func message(_ error: Error) -> String {

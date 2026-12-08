@@ -64,7 +64,9 @@ Windows).
 
 VMs live in `~/.paddock/vms` and restore images in `~/.paddock/cache/ipsw`. Set
 `PADDOCK_HOME` to use another directory. A VM that is running is locked, so it can't be cloned
-mid-write.
+mid-write. The menu bar app, opened from the Finder, doesn't see a `PADDOCK_HOME` set in a shell
+profile: choose the same folder with Change… beside Paddock home in its menu. It opens again on
+that folder, and says so when the folder isn't there, as when its drive isn't connected.
 
 ## Watching with paddock top
 
