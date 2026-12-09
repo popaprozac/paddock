@@ -2,7 +2,7 @@ import AppKit
 import PaddockCore
 import SwiftUI
 
-/// Paddock's menu bar app: for now it only shows this Mac's serve and the pool, read-only.
+/// Paddock's menu bar app: the VMs you hold, this Mac's serve and its agents at login, and the pool.
 /// With PADDOCK_APP_SNAPSHOT=<png> it instead reads once, draws the menu into that PNG and exits,
 /// for checking it without clicking the menu bar.
 @main
