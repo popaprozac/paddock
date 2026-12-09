@@ -570,18 +570,20 @@ func TestARequestMustCarryTheOperationItsRoutedAs(t *testing.T) {
 	}
 }
 
-// What a host uses reaches logged-in clients, with who holds each VM, and moves nothing in the
-// queue: a usage report doesn't clear a busy mark the way a capacity report does.
+// What a host uses reaches logged-in clients, with who holds each VM and which are theirs, and
+// moves nothing in the queue: a usage report doesn't clear a busy mark the way a capacity report
+// does.
 func TestUsageReachesClientsWithWhoHoldsEachVM(t *testing.T) {
 	c := newTestControl(t)
 	host := c.startFakeHost(t, "golden", 0)
 	ctx, cancel := contextWithTimeout()
 	defer cancel()
+	// The host's word on who holds a VM, as slot 2 claims, doesn't reach clients.
 	wsjson.Write(ctx, host.conn, message{Type: "capacity", Slots: []slot{
-		{Number: 1, State: "warm", VM: "golden-slot1-abc"}, {Number: 2, State: "warm", VM: "golden-slot2-xyz"}}})
+		{Number: 1, State: "warm", VM: "golden-slot1-abc"}, {Number: 2, State: "warm", VM: "golden-slot2-xyz", Holder: "mallory", Yours: true}}})
 	c.waitUntilOnline(t, "golden")
 	eventually(t, "two warm slots", func() bool {
-		list := c.srv.status()
+		list := c.srv.status("")
 		return len(list) == 1 && len(list[0].Slots) == 2 && list[0].Slots[1].State == "warm"
 	})
 	_, conn := c.newClient(t)
@@ -594,7 +596,7 @@ func TestUsageReachesClientsWithWhoHoldsEachVM(t *testing.T) {
 			{Number: 1, State: "assigned", VM: "golden-slot1-abc", Age: 12, Usage: &vmUsage{CPU: &vmCPU, Memory: 13 << 30}},
 			{Number: 2, State: "warm", VM: "golden-slot2-xyz", Age: 40, Usage: &vmUsage{Memory: 9 << 30}},
 		}})
-	eventually(t, "the usage report", func() bool { return c.srv.status()[0].Usage != nil })
+	eventually(t, "the usage report", func() bool { return c.srv.status("")[0].Usage != nil })
 
 	got := ask(t, conn, message{ID: "2", Op: "hosts"})
 	reply := got[len(got)-1]
@@ -606,11 +608,17 @@ func TestUsageReachesClientsWithWhoHoldsEachVM(t *testing.T) {
 		t.Fatalf("host usage %+v", h.Usage)
 	}
 	held, warm := h.Slots[0], h.Slots[1]
-	if held.State != "assigned" || held.Holder != "zach on studio" || held.Age != 12 || held.Usage == nil || *held.Usage.CPU != 112 {
+	if held.State != "assigned" || held.Holder != "zach on studio" || !held.Yours || held.Age != 12 || held.Usage == nil || *held.Usage.CPU != 112 {
 		t.Fatalf("the held slot %+v", held)
 	}
-	if warm.Holder != "" || warm.Age != 40 || warm.Usage == nil || warm.Usage.CPU != nil || warm.Usage.Memory != 9<<30 {
+	if warm.Holder != "" || warm.Yours || warm.Age != 40 || warm.Usage == nil || warm.Usage.CPU != nil || warm.Usage.Memory != 9<<30 {
 		t.Fatalf("the warm slot %+v", warm)
+	}
+	// Another client of the same name sees who holds it, but not as its own.
+	_, other := c.newClient(t)
+	got = ask(t, other, message{ID: "3", Op: "hosts"})
+	if held := got[len(got)-1].Hosts[0].Slots[0]; held.Holder != "zach on studio" || held.Yours {
+		t.Fatalf("the held slot, to another client %+v", held)
 	}
 	c.srv.mu.Lock()
 	l := c.srv.links[host.id]

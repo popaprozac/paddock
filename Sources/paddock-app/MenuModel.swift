@@ -38,6 +38,44 @@ final class MenuModel {
         var id: String { agent.label }
     }
 
+    /// The VMs this Mac's user holds: this login's in the pool, then this Mac's own.
+    var held: [HeldVM] {
+        guard !homeMissing else { return [] }
+        let here: MacStatus? = if serving, case let .ready(mac) = thisMac { mac } else { nil }
+        let macs: [MacStatus]? = if case let .ready(pool) = pool { pool.macs } else { nil }
+        return HeldVM.list(pool: macs, thisMac: here)
+    }
+    /// What New VM offers: the pool's images when logged in, else this Mac's, as the CLI picks;
+    /// nil while there's nothing to read them from.
+    var images: [ImageSlots]? {
+        switch pool {
+        case nil: if serving, case let .ready(mac) = thisMac { mac.imageSlots } else { nil }
+        case let .ready(pool)?: ImageSlots.across(pool.macs)
+        default: nil
+        }
+    }
+
+    /// A New VM while the CLI waits for one: the image, the pool's last note, and whether it can
+    /// be cancelled yet.
+    struct Acquiring {
+        var image: String
+        var note: String?
+        var started = false
+    }
+    private(set) var acquiring: Acquiring?
+    @ObservationIgnored private var acquireProcess: Process?
+    @ObservationIgnored private var acquireCancelled = false
+
+    /// VMs with a window from this app's View or Watch open.
+    private(set) var viewing: Set<String> = []
+    /// The VM being released, while that runs, and why the last view or release failed.
+    private(set) var releasing: String?
+    private(set) var vmError: String?
+
+    /// Logging in or out, while that runs, and why the last try failed.
+    private(set) var loggingIn = false
+    private(set) var loginError: String?
+
     private(set) var agents: [Agent] = []
     /// The label of the agent being started, stopped or moved, while that runs.
     private(set) var changing: String?
@@ -107,6 +145,120 @@ final class MenuModel {
         } catch {
             pool = .failed(Self.message(error))
         }
+    }
+
+    /// Logs in with the line `paddock-control login-token` printed. True once logged in.
+    func logIn(_ text: String) async -> Bool {
+        guard !loggingIn else { return false }
+        guard let line = ControlEnrollment.loginLine(text) else {
+            loginError = "Paste the whole line paddock-control login-token printed: paddock login <url> --token <token>."
+            return false
+        }
+        loggingIn = true
+        loginError = nil
+        defer { loggingIn = false }
+        do {
+            // In the app, not the CLI: a process's arguments, which ps shows, would carry the token.
+            _ = try await ControlEnrollment.login(line.url, token: line.token, in: PaddockHome.fromEnvironment())
+        } catch {
+            loginError = Self.message(error)
+            return false
+        }
+        await refresh()
+        return true
+    }
+
+    /// Logs out with the CLI, which tells the control plane to forget this client.
+    func logOut() async {
+        guard !loggingIn else { return }
+        loggingIn = true
+        loginError = nil
+        do {
+            let result = try await Helper.run(["logout"])
+            if result.status != 0 { loginError = result.failure }
+        } catch {
+            loginError = Self.message(error)
+        }
+        loggingIn = false
+        await refresh()
+    }
+
+    /// Opens the CLI's window onto `vm`, to drive it or, with `watch`, only to follow it. The VM
+    /// stays held after the window closes.
+    func view(_ vm: String, local: Bool, watch: Bool) {
+        guard !viewing.contains(vm) else { return }
+        viewing.insert(vm)
+        vmError = nil
+        Task {
+            do {
+                let result = try await Helper.run(["view", vm] + (watch ? ["--watch"] : []) + (local ? ["--local"] : []))
+                if result.status != 0 { vmError = result.failure }
+            } catch {
+                vmError = Self.message(error)
+            }
+            viewing.remove(vm)
+        }
+    }
+
+    /// Takes a VM of `image` with the CLI, which waits for one to be free, then opens its view if
+    /// it has a screen.
+    func acquire(_ image: String) async {
+        guard acquiring == nil else { return }
+        acquiring = Acquiring(image: image)
+        acquireCancelled = false
+        vmError = nil
+        do {
+            let result = try await Helper.run(["acquire", "--json", "--image", image], started: { process in
+                Task { @MainActor in
+                    self.acquireProcess = process
+                    self.acquiring?.started = true
+                }
+            }, onLine: { line in
+                let note = line.hasPrefix("paddock: ") ? String(line.dropFirst("paddock: ".count)) : line
+                Task { @MainActor in self.acquiring?.note = note }
+            })
+            if acquireCancelled {
+                // Stopped while it waited: serve and the control plane drop a waiter that hung up.
+            } else if result.status != 0 {
+                vmError = result.failure
+            } else {
+                let answer = try JSONDecoder().decode(ServeResponse.self, from: Data(result.output.utf8))
+                if answer.screen == true, let vm = answer.vm {
+                    view(vm, local: false, watch: false)  // as acquire, the CLI picks the pool when logged in
+                }
+            }
+        } catch {
+            vmError = Self.message(error)
+        }
+        acquiring = nil
+        acquireProcess = nil
+        await refreshIfOpen()
+    }
+
+    /// Stops the CLI's acquire while it waits.
+    func cancelAcquire() {
+        acquireCancelled = true
+        acquireProcess?.terminate()
+    }
+
+    /// Gives `vm` back with the CLI, which wipes it.
+    func release(_ vm: HeldVM) async {
+        guard releasing == nil else { return }
+        releasing = vm.vm
+        vmError = nil
+        do {
+            let result = try await Helper.run(["release", vm.vm] + (vm.local ? ["--local"] : []))
+            if result.status != 0 { vmError = result.failure }
+        } catch {
+            vmError = Self.message(error)
+        }
+        releasing = nil
+        await refreshIfOpen()
+    }
+
+    /// Reads again if the menu is open: a read with it closed would open a pool link nothing closes.
+    private func refreshIfOpen() async {
+        if reading != nil { await refresh() }
     }
 
     enum Action: String {

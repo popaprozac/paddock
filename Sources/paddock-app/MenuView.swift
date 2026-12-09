@@ -2,9 +2,11 @@ import AppKit
 import PaddockCore
 import SwiftUI
 
-/// The menu bar popover: this Mac's serve, then the pool. Read-only.
+/// The menu bar popover: the VMs you hold, this Mac's serve, then the pool.
 struct MenuView: View {
     let model: MenuModel
+    @State private var loginShown = false
+    @State private var loginText = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -15,6 +17,10 @@ struct MenuView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
+                if !model.held.isEmpty || model.vmError != nil || model.acquiring != nil || model.images?.isEmpty == false {
+                    yourVMs
+                    Divider()
+                }
                 thisMac
                 Divider()
                 if !model.agents.isEmpty {
@@ -80,6 +86,57 @@ struct MenuView: View {
         case .loading: "Pool"
         case .failed: "Pool unreachable"
         }
+    }
+
+    /// This login's pool VMs and this Mac's own, and New VM: each runs the bundled CLI.
+    private var yourVMs: some View {
+        Section(title: "Your VMs") {
+            ForEach(model.held) { vm in
+                HeldRow(vm: vm, viewing: model.viewing.contains(vm.vm), releasing: model.releasing == vm.vm,
+                        idle: model.releasing == nil) { watch in
+                    model.view(vm.vm, local: vm.local, watch: watch)
+                } release: {
+                    guard confirmRelease(vm) else { return }
+                    Task { await model.release(vm) }
+                }
+            }
+            if let acquiring = model.acquiring {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    ProgressView().controlSize(.small)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Getting a \(acquiring.image) VM…").font(.callout)
+                        if let note = acquiring.note {
+                            Text(Self.sentence(note)).font(.caption).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    Spacer()
+                    Button("Cancel", action: model.cancelAcquire).controlSize(.small).disabled(!acquiring.started)
+                }
+            } else if let images = model.images, !images.isEmpty {
+                Menu("New VM") {
+                    ForEach(images, id: \.image) { image in
+                        Button("\(image.image) (\(Self.summary(image)))") { Task { await model.acquire(image.image) } }
+                    }
+                }
+                .fixedSize()
+            }
+            if let error = model.vmError {
+                Text(Self.sentence(error)).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    /// A release wipes the VM, and a script or agent on this Mac may hold it, by this login or
+    /// without the pool: ask first.
+    private func confirmRelease(_ vm: HeldVM) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = "Release \(vm.vm)?"
+        alert.informativeText = "It goes back to \(vm.local ? "this Mac's serve" : "the pool") and is wiped, with any work in it. A script or agent on this Mac may be using it."
+        alert.addButton(withTitle: "Release")
+        alert.addButton(withTitle: "Cancel")
+        NSApplication.shared.activate()
+        return alert.runModal() == .alertFirstButtonReturn
     }
 
     @ViewBuilder private var thisMac: some View {
@@ -156,13 +213,22 @@ struct MenuView: View {
             switch model.pool {
             case nil:
                 Text("Not logged in to a pool.").foregroundStyle(.secondary)
-                Text("paddock login <url> --token <token>").font(.caption.monospaced()).textSelection(.enabled)
+                if loginShown {
+                    loginForm
+                } else {
+                    Button("Log In…") { loginShown = true }
+                }
             case .loading:
                 Text("Reading…").foregroundStyle(.secondary)
             case let .failed(message):
                 Text(Self.sentence(message)).foregroundStyle(.secondary)
+                logOutButton
             case let .ready(pool):
-                Text(Self.sentence(pool.source)).font(.caption).foregroundStyle(.secondary)
+                HStack(alignment: .firstTextBaseline) {
+                    Text(Self.sentence(pool.source)).font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    logOutButton
+                }
                 if pool.macs.isEmpty {
                     Text("No Macs have joined yet.").foregroundStyle(.secondary)
                 }
@@ -175,7 +241,47 @@ struct MenuView: View {
                     }
                 }
             }
+            if let error = model.loginError, !loginShown {
+                Text(Self.sentence(error)).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+            }
         }
+    }
+
+    /// The line `paddock-control login-token` printed, pasted in, and Log In.
+    @ViewBuilder private var loginForm: some View {
+        Text("Paste the line paddock-control login-token printed where the control plane runs.")
+            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        TextField("paddock login <url> --token <token>", text: $loginText)
+            .textFieldStyle(.roundedBorder)
+            .font(.caption.monospaced())
+            .onSubmit(logIn)
+        HStack {
+            if model.loggingIn { ProgressView().controlSize(.small) }
+            Spacer()
+            Button("Cancel") {
+                loginShown = false
+                loginText = ""
+            }
+            Button("Log In", action: logIn).keyboardShortcut(.defaultAction).disabled(model.loggingIn || loginText.isEmpty)
+        }
+        if let error = model.loginError {
+            Text(Self.sentence(error)).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func logIn() {
+        Task {
+            if await model.logIn(loginText) {
+                loginShown = false
+                loginText = ""
+            }
+        }
+    }
+
+    private var logOutButton: some View {
+        Button("Log Out") { Task { await model.logOut() } }
+            .controlSize(.small)
+            .disabled(model.loggingIn)
     }
 
     /// The CLI's words, which start lowercase, as a sentence on their own.
@@ -286,6 +392,53 @@ private struct AgentRow: View {
     }
 }
 
+/// A VM you hold: its image, Mac and time in use, with View, and Watch and Release in a menu.
+private struct HeldRow: View {
+    let vm: HeldVM
+    let viewing: Bool
+    let releasing: Bool
+    let idle: Bool
+    let view: (_ watch: Bool) -> Void
+    let release: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Circle().fill(Color.blue).frame(width: 7, height: 7)
+                Text(vm.vm).font(.callout.monospaced()).lineLimit(1).truncationMode(.middle)
+                Spacer()
+                if releasing {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Button("View") { view(false) }.controlSize(.small).disabled(viewing)
+                    Menu {
+                        Button("Watch") { view(true) }.disabled(viewing)
+                        Divider()
+                        Button("Release…", action: release)
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .disabled(!idle)
+                }
+            }
+            Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        }
+        .help(vm.local ? "Handed out on this Mac, not through the pool" : "Handed out to this login by the pool")
+    }
+
+    /// "golden on Studio · 4m 12s · open in a window"
+    private var detail: String {
+        var parts = ["\(vm.image) on \(vm.mac)"]
+        if let age = vm.age { parts.append(TopView.age(age)) }
+        if vm.local { parts.append("local") }
+        if viewing { parts.append("open in a window") }
+        return parts.joined(separator: " · ")
+    }
+}
+
 /// One slot: its state, its VM or why it's empty, who holds it and for how long.
 private struct SlotRow: View {
     let slot: ControlLink.SlotReport
@@ -335,7 +488,8 @@ private struct SlotRow: View {
 }
 
 /// Tells the model when the menu opens and closes: its window becomes key when shown and resigns
-/// when dismissed.
+/// when dismissed. It also fits the window to the menu, as SwiftUI grows the window for taller
+/// content but never shrinks it back, which leaves empty bands above and below the menu.
 private struct WindowKeyObserver: NSViewRepresentable {
     let opened: @MainActor () -> Void
     let closed: @MainActor () -> Void
@@ -366,14 +520,35 @@ private struct WindowKeyObserver: NSViewRepresentable {
             guard let window else { return }
             let center = NotificationCenter.default
             observers = [
-                center.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) { [opened] _ in
-                    MainActor.assumeIsolated { opened() }
+                center.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) { [weak self, opened] _ in
+                    MainActor.assumeIsolated {
+                        opened()
+                        self?.fitWindow()
+                    }
                 },
                 center.addObserver(forName: NSWindow.didResignKeyNotification, object: window, queue: .main) { [closed] _ in
                     MainActor.assumeIsolated { closed() }
                 },
             ]
             if window.isKeyWindow { opened() }
+        }
+
+        override func setFrameSize(_ newSize: NSSize) {
+            super.setFrameSize(newSize)
+            // After this layout pass, as resizing the window lays the menu out again.
+            DispatchQueue.main.async { [weak self] in self?.fitWindow() }
+        }
+
+        /// Sizes the window to this view, which as the menu's background is the menu's size, and
+        /// keeps the window's top edge under the menu bar.
+        private func fitWindow() {
+            guard let window, frame.height > 0 else { return }
+            let height = window.frameRect(forContentRect: NSRect(origin: .zero, size: frame.size)).height
+            guard abs(window.frame.height - height) >= 1 else { return }
+            var fitted = window.frame
+            fitted.origin.y = fitted.maxY - height
+            fitted.size.height = height
+            window.setFrame(fitted, display: true)
         }
     }
 }

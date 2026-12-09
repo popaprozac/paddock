@@ -24,20 +24,10 @@ public struct Login: AsyncParsableCommand {
     var token: String
 
     public func run() async throws {
-        let url = try ControlEnrollment.url(url)
-        let parsed = try ControlLink.Token(token)
-        guard parsed.kind == .client else {
-            throw PaddockError("that's a join token, for adding a Mac with 'paddock serve --join'; to log in, use a token "
-                + "from 'paddock-control login-token'")
-        }
-        let folder = ControlIdentity.folder(in: PaddockHome.fromEnvironment(), for: .client)
-        try ControlIdentity.checkCanSave(to: folder)
-        let identity = try await ControlEnrollment.join(url, token: parsed, as: .client,
-                                                        name: "\(NSUserName()) on \(ControlLink.computerName)")
-        try identity.save(to: folder)
+        let identity = try await ControlEnrollment.login(url, token: token, in: PaddockHome.fromEnvironment())
         let hosts = try await Pool.hosts(identity)
         let online = hosts.filter(\.online).count
-        print("Logged in to the control plane at \(url.absoluteString) as \(identity.id); "
+        print("Logged in to the control plane at \(identity.url.absoluteString) as \(identity.id); "
             + "its pool has \(hosts.count) Mac\(hosts.count == 1 ? "" : "s"), \(online) online. See them: paddock hosts")
     }
 }

@@ -90,7 +90,7 @@ func (s *server) answer(ctx context.Context, client string, l *clientLink, reque
 	reply := message{Type: "response", ID: request.ID, Done: true}
 	switch request.Op {
 	case "hosts":
-		reply.Hosts = s.status()
+		reply.Hosts = s.status(client)
 		s.mu.Lock()
 		waiting := len(s.waiters)
 		s.mu.Unlock()

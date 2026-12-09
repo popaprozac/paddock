@@ -82,6 +82,7 @@ type slot struct {
 	Age    int      `json:"age,omitempty"`    // usage: seconds the slot has been in this state
 	Usage  *vmUsage `json:"usage,omitempty"`  // usage: what its VM costs the host
 	Holder string   `json:"holder,omitempty"` // status: the client the control plane handed its VM to
+	Yours  bool     `json:"yours,omitempty"`  // status: handed to the client that asked, as names may repeat
 }
 
 // macUsage is what a host uses, measured on the host, as serve reports it every 2 s.
@@ -519,7 +520,8 @@ type hostStatus struct {
 	Usage     *macUsage `json:"usage,omitempty"`
 }
 
-func (s *server) status() []hostStatus {
+// status lists the hosts; asking is the client that asked, whose own VMs are marked, or "".
+func (s *server) status(asking string) []hostStatus {
 	var list []hostStatus
 	for _, host := range s.state.list(hostKind) {
 		status := hostStatus{ID: host.ID, Name: host.Name, Enrolled: host.Enrolled, LastSeen: host.LastSeen}
@@ -547,6 +549,8 @@ func (s *server) status() []hostStatus {
 			}
 			l.mu.Unlock()
 			for i, slot := range status.Slots {
+				// Who holds it is the control plane's word, not what the host's report says.
+				status.Slots[i].Holder, status.Slots[i].Yours = "", false
 				if slot.VM == "" {
 					continue
 				}
@@ -554,6 +558,7 @@ func (s *server) status() []hostStatus {
 					if member := s.state.member(clientKind, h.Client); member != nil {
 						status.Slots[i].Holder = member.Name
 					}
+					status.Slots[i].Yours = asking != "" && h.Client == asking
 				}
 			}
 		}

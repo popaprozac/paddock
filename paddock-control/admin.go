@@ -94,7 +94,7 @@ func (s *server) admin(request adminRequest, urls func() []string) adminResponse
 		s.audit.record(auditEvent{Event: request.Op + "-made", Reason: "expires " + expires.UTC().Format(time.RFC3339)})
 		return adminResponse{Token: token, Expires: expires, URLs: urls()}
 	case "hosts":
-		return adminResponse{Hosts: s.status()}
+		return adminResponse{Hosts: s.status("")}
 	case "clients":
 		return adminResponse{Clients: s.clientStatus()}
 	case "remove-host":
