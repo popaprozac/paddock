@@ -488,7 +488,8 @@ private struct SlotRow: View {
 }
 
 /// Tells the model when the menu opens and closes: its window becomes key when shown and resigns
-/// when dismissed.
+/// when dismissed. It also fits the window to the menu, as SwiftUI grows the window for taller
+/// content but never shrinks it back, which leaves empty bands above and below the menu.
 private struct WindowKeyObserver: NSViewRepresentable {
     let opened: @MainActor () -> Void
     let closed: @MainActor () -> Void
@@ -519,14 +520,35 @@ private struct WindowKeyObserver: NSViewRepresentable {
             guard let window else { return }
             let center = NotificationCenter.default
             observers = [
-                center.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) { [opened] _ in
-                    MainActor.assumeIsolated { opened() }
+                center.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) { [weak self, opened] _ in
+                    MainActor.assumeIsolated {
+                        opened()
+                        self?.fitWindow()
+                    }
                 },
                 center.addObserver(forName: NSWindow.didResignKeyNotification, object: window, queue: .main) { [closed] _ in
                     MainActor.assumeIsolated { closed() }
                 },
             ]
             if window.isKeyWindow { opened() }
+        }
+
+        override func setFrameSize(_ newSize: NSSize) {
+            super.setFrameSize(newSize)
+            // After this layout pass, as resizing the window lays the menu out again.
+            DispatchQueue.main.async { [weak self] in self?.fitWindow() }
+        }
+
+        /// Sizes the window to this view, which as the menu's background is the menu's size, and
+        /// keeps the window's top edge under the menu bar.
+        private func fitWindow() {
+            guard let window, frame.height > 0 else { return }
+            let height = window.frameRect(forContentRect: NSRect(origin: .zero, size: frame.size)).height
+            guard abs(window.frame.height - height) >= 1 else { return }
+            var fitted = window.frame
+            fitted.origin.y = fitted.maxY - height
+            fitted.size.height = height
+            window.setFrame(fitted, display: true)
         }
     }
 }
