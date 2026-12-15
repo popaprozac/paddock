@@ -7,7 +7,7 @@ import SystemConfiguration
 /// The agent listens only on vsock, so nothing on the VM network can reach it. Each
 /// connection carries one request line of JSON and gets one or more answer lines back:
 ///
-///     {"op":"health"}                       ->  {"version":"0.6.1"}
+///     {"op":"health"}                       ->  {"version":"0.6.2"}
 ///     {"op":"run","command":"ls"}           ->  {"output":"..."} per line, then {"exit":0}
 ///     {"op":"run","command":"ls","as":"root"}  ->  the same, run as root
 ///     {"op":"put","name":"a","size":N} + N bytes  ->  {"exit":0}
@@ -23,7 +23,7 @@ import SystemConfiguration
 public enum GuestAgent {
     /// The vsock port the agent listens on inside the guest.
     public static let port: UInt32 = 52525
-    public static let version = "0.6.1"
+    public static let version = "0.6.2"
 
     /// Output lines longer than this are split, so every answer line stays well under the
     /// 64 KB a reader accepts even after JSON escaping.
@@ -144,9 +144,15 @@ public enum GuestAgent {
         return response.line
     }
 
+    /// How long `run` waits, once the command has exited, for the end of its output. A program
+    /// the command left running, as with `daemon &`, keeps the output open, so `run` answers
+    /// without waiting for it.
+    static let outputGrace: Duration = .seconds(1)
+
     /// Runs `command` with stdin closed, passes its combined stdout and stderr to `output` as
     /// lines, all those that arrive together at once, and returns its exit status, or an error if
-    /// it couldn't start.
+    /// it couldn't start. Output still open `outputGrace` after the command exits is read and
+    /// dropped until it closes, so a program left running doesn't die writing to a closed pipe.
     static func run(_ command: String, shell: [String]? = nil, as user: String?, output: ([String]) -> Void) -> Response {
         let pipe = Pipe()
         let process: Process
@@ -165,15 +171,47 @@ public enum GuestAgent {
             lines.append(String(decoding: bytes, as: UTF8.self))
         }
         let reader = pipe.fileHandleForReading
-        while case let chunk = reader.availableData, !chunk.isEmpty {
-            pending.append(contentsOf: chunk)
-            while let newline = pending.firstIndex(of: UInt8(ascii: "\n")) {
-                emit(pending[..<newline])
-                pending.removeSubrange(...newline)
+        let fd = reader.fileDescriptor
+        var block = [UInt8](repeating: 0, count: 64 * 1024)
+        var deadline: ContinuousClock.Instant?
+        while true {
+            if deadline == nil, !process.isRunning {
+                deadline = .now + outputGrace
             }
-            while pending.count > outputChunk {
-                emit(pending[..<outputChunk])
-                pending.removeSubrange(..<outputChunk)
+            if let deadline, .now >= deadline {
+                Thread.detachNewThread {
+                    var block = [UInt8](repeating: 0, count: 64 * 1024)
+                    while read(fd, &block, block.count) > 0 {}
+                    withExtendedLifetime(reader) {}  // keeps the pipe open until then
+                }
+                break
+            }
+            // While the command runs, wake every 100 ms to see whether it has exited.
+            let wait = deadline.map { Int((($0 - .now) / .milliseconds(1)).rounded(.up)) } ?? 100
+            var poller = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+            let ready = poll(&poller, 1, Int32(max(wait, 0)))
+            guard ready > 0 else {
+                if ready < 0, errno != EINTR { break }
+                continue
+            }
+            let count = read(fd, &block, block.count)
+            guard count > 0 else {
+                if count < 0, errno == EINTR { continue }
+                break  // the end of the output
+            }
+            pending.append(contentsOf: block[..<count])
+            while true {
+                // A newline counts only within a chunk, so a long line that ends in one is split too.
+                if let newline = pending.prefix(outputChunk + 1).firstIndex(of: UInt8(ascii: "\n")) {
+                    emit(pending[..<newline])
+                    pending.removeSubrange(...newline)
+                } else if pending.count > outputChunk {
+                    let cut = chunkEnd(pending)
+                    emit(pending[..<cut])
+                    pending.removeSubrange(..<cut)
+                } else {
+                    break
+                }
             }
             output(lines)
             lines.removeAll(keepingCapacity: true)
@@ -184,6 +222,17 @@ public enum GuestAgent {
         }
         process.waitUntilExit()
         return Response(exit: process.terminationStatus)
+    }
+
+    /// Where to end a chunk of `bytes`, which are longer than `outputChunk`, so it doesn't split
+    /// a UTF-8 character: before the character's first byte, at most three bytes back, since a
+    /// character takes at most four.
+    static func chunkEnd(_ bytes: [UInt8]) -> Int {
+        var end = outputChunk
+        while end > outputChunk - 3, bytes[end] & 0xC0 == 0x80 {
+            end -= 1
+        }
+        return end
     }
 
     /// Copies the workload user's per-host preferences from the Mac the image was set up on to

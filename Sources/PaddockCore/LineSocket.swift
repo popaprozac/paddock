@@ -130,13 +130,12 @@ public final class Responder: @unchecked Sendable {
         }
     }
 
-    /// Sends a line and then raw bytes as one piece, for answers that carry binary data.
-    public func send(_ line: String, then bytes: Data) {
+    /// Sends a line and then raw bytes in one write, for answers that carry binary data. False
+    /// once finished or when the client has gone.
+    @discardableResult
+    public func send(_ line: String, then bytes: Data) -> Bool {
         finished.withLock { finished in
-            if !finished {
-                UnixSocket.writeLine(line, to: fd)
-                _ = UnixSocket.writeAll(bytes, to: fd)
-            }
+            !finished && UnixSocket.writeAll(Data((line + "\n").utf8) + bytes, to: fd)
         }
     }
 

@@ -54,6 +54,33 @@ import Testing
         server.stop()
     }
 
+    /// A combining mark after a "/" or a leading "." makes one Character of the two, which a
+    /// Character check misses.
+    @Test func fileNamesAreCheckedByteByByte() {
+        #expect(!GuestAgent.isFileName("a/\u{301}b"))
+        #expect(!GuestAgent.isFileName(".\u{301}x"))
+        #expect(GuestAgent.isFileName("caf\u{E9}.txt"))
+        server.stop()
+    }
+
+    /// A host that hangs up partway stops the agent's get, which stops reading the file and says
+    /// so, rather than reading the rest of it into a closed connection.
+    @Test func getStopsWhenTheHostHangsUp() throws {
+        try FileManager.default.createDirectory(at: files, withIntermediateDirectories: true)
+        try Data(count: 8 << 20).write(to: files.appendingPathComponent("big"))
+        var fds: [Int32] = [0, 0]
+        try #require(socketpair(AF_UNIX, SOCK_STREAM, 0, &fds) == 0)
+        let (host, guest) = (fds[0], fds[1])
+        UnixSocket.configure(guest, readTimeout: nil)  // as LineServer does for real connections
+        Thread.detachNewThread {
+            _ = UnixSocket.readLine(host)  // the first chunk's header, then hang up
+            close(host)
+        }
+        let response = GuestAgent.get("big", from: files.path, as: nil, to: Responder(fd: guest))
+        #expect(response.error?.contains("stopped reading 'big'") == true, "\(response)")
+        server.stop()
+    }
+
     /// The store stops at once, here because a folder has the name, and the agent's next write
     /// meets a closed pipe: the agent must live through it and say the file wasn't stored.
     @Test func putThatCantBeStoredFailsWithoutKillingTheAgent() throws {

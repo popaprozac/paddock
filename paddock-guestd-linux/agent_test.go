@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -66,7 +67,7 @@ func lines(answer []byte) []string {
 
 func TestHealthAnswersTheVersion(t *testing.T) {
 	got := lines(ask(t, testAgent(t), `{"op":"health"}`, nil, false))
-	if want := []string{`{"version":"0.1.2"}`}; strings.Join(got, "\n") != strings.Join(want, "\n") {
+	if want := []string{`{"version":"0.1.3"}`}; strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 }
@@ -125,6 +126,51 @@ func TestRunSplitsLinesOver8KB(t *testing.T) {
 	}
 	if len(sizes) != 3 || sizes[0] != 8192 || sizes[1] != 8192 || sizes[2] != 3616 || got[len(got)-1] != `{"exit":0}` {
 		t.Fatalf("got line sizes %v and last %q", sizes, got[len(got)-1])
+	}
+}
+
+// A split doesn't land inside a UTF-8 character: here the byte at 8 KB is the second of an é.
+func TestRunSplitsBeforeAUTF8Character(t *testing.T) {
+	got := lines(ask(t, testAgent(t), `{"op":"run","command":"printf x; i=0; while [ $i -lt 5000 ]; do printf '\\303\\251'; i=$((i+1)); done"}`, nil, false))
+	var outputs []string
+	for _, line := range got[:len(got)-1] {
+		var r response
+		if json.Unmarshal([]byte(line), &r) != nil || r.Output == nil {
+			t.Fatalf("not an output line: %q", line)
+		}
+		outputs = append(outputs, *r.Output)
+	}
+	if len(outputs) != 2 || len(outputs[0]) != 8191 || strings.Join(outputs, "") != "x"+strings.Repeat("é", 5000) {
+		t.Fatalf("got %d lines of %v bytes, joined equal: %v", len(outputs), len(outputs[0]), strings.Join(outputs, "") == "x"+strings.Repeat("é", 5000))
+	}
+}
+
+// A program the command leaves running keeps its output open. run answers about a second after
+// the command exits, whether the program is quiet or keeps printing, and leaves it running.
+func TestRunAnswersWhileABackgroundProgramHoldsTheOutput(t *testing.T) {
+	for _, program := range []string{"sleep 30", "while :; do echo tick; sleep 0.05; done"} {
+		started := time.Now()
+		got := lines(ask(t, testAgent(t), `{"op":"run","command":"`+program+` & echo $!"}`, nil, false))
+		if took := time.Since(started); took > 3*time.Second {
+			t.Errorf("%s: took %v", program, took)
+		}
+		if got[len(got)-1] != `{"exit":0}` {
+			t.Errorf("%s: last line %q, want the exit", program, got[len(got)-1])
+		}
+		pid := 0
+		for _, line := range got {
+			var r response
+			if json.Unmarshal([]byte(line), &r) == nil && r.Output != nil {
+				if n, err := strconv.Atoi(*r.Output); err == nil {
+					pid = n
+				}
+			}
+		}
+		if pid == 0 || syscall.Kill(pid, 0) != nil {
+			t.Errorf("%s: got %q, want the program's process ID, still running", program, got)
+			continue
+		}
+		syscall.Kill(pid, syscall.SIGTERM)
 	}
 }
 

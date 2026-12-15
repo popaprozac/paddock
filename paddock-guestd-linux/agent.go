@@ -11,12 +11,14 @@ import (
 	"os/exec"
 	"os/user"
 	"strconv"
+	"sync"
 	"syscall"
 	"time"
+	"unicode/utf8"
 )
 
 const (
-	version = "0.1.2"
+	version = "0.1.3"
 	port    = 52525
 	// Output lines longer than this are split, so every answer line stays well under the 64 KB
 	// the host's reader accepts even after JSON escaping.
@@ -29,6 +31,11 @@ const (
 // idle is how long a client may send nothing before the agent gives up on it, as the macOS
 // agent's socket timeout.
 var idle = 5 * time.Second
+
+// outputGrace is how long run waits, once the command has exited, for the end of its output. A
+// program the command left running, as with `daemon &`, keeps the output open, so run answers
+// without waiting for it.
+const outputGrace = time.Second
 
 type request struct {
 	Op      string  `json:"op"`
@@ -239,7 +246,9 @@ func (a *agent) command(args []string, as *account) *exec.Cmd {
 }
 
 // run runs `command` and streams its combined stdout and stderr as output lines, then its exit
-// status. The command runs on after the client leaves, as on macOS.
+// status. The command runs on after the client leaves, as on macOS. Output still open
+// outputGrace after the command exits is read and dropped until it closes, so a program left
+// running doesn't die writing to a closed pipe.
 func (a *agent) run(command string, as *account, out *answerer) response {
 	cmd := a.command(append(append([]string{}, a.shell...), command), as)
 	r, w, err := os.Pipe()
@@ -253,9 +262,30 @@ func (a *agent) run(command string, as *account, out *answerer) response {
 		r.Close()
 		return failed("can't start the command: " + err.Error())
 	}
-	streamLines(r, out)
-	r.Close()
-	return exited(exitStatus(cmd.Wait()))
+	var mu sync.Mutex
+	stopped := false
+	send := func(rs ...response) {
+		mu.Lock()
+		defer mu.Unlock()
+		if !stopped {
+			out.send(rs...)
+		}
+	}
+	done := make(chan struct{})
+	go func() {
+		streamLines(r, send)
+		r.Close()
+		close(done)
+	}()
+	status := exitStatus(cmd.Wait())
+	select {
+	case <-done:
+	case <-time.After(outputGrace):
+		mu.Lock()
+		stopped = true
+		mu.Unlock()
+	}
+	return exited(status)
 }
 
 // axtree sends the accessibility tree of the app in front on the desktop, as indented JSON a line
@@ -281,9 +311,9 @@ func (a *agent) axtree(out *answerer) response {
 	return exited(0)
 }
 
-// streamLines sends what `r` gives as lines, splitting any over outputChunk, and sends all the
-// lines one read brings at once.
-func streamLines(r io.Reader, out *answerer) {
+// streamLines sends what `r` gives as lines, splitting any over outputChunk before a UTF-8
+// character rather than inside one, and sends all the lines one read brings at once.
+func streamLines(r io.Reader, send func(...response)) {
 	buf := make([]byte, 64*1024)
 	var pending []byte
 	for {
@@ -296,16 +326,20 @@ func streamLines(r io.Reader, out *answerer) {
 				lines = append(lines, output(pending[:i]))
 				pending = pending[i+1:]
 			} else if len(pending) > outputChunk {
-				lines = append(lines, output(pending[:outputChunk]))
-				pending = pending[outputChunk:]
+				end := outputChunk // a character takes at most four bytes, so back at most three
+				for end > outputChunk-3 && !utf8.RuneStart(pending[end]) {
+					end--
+				}
+				lines = append(lines, output(pending[:end]))
+				pending = pending[end:]
 			} else {
 				break
 			}
 		}
-		out.send(lines...)
+		send(lines...)
 		if err != nil {
 			if len(pending) > 0 {
-				out.send(output(pending))
+				send(output(pending))
 			}
 			return
 		}
