@@ -76,6 +76,10 @@ final class MenuModel {
     private(set) var loggingIn = false
     private(set) var loginError: String?
 
+    /// Offering, joining or leaving, while that runs, and why the last one failed.
+    private(set) var hosting = false
+    private(set) var hostError: String?
+
     private(set) var agents: [Agent] = []
     /// The label of the agent being started, stopped or moved, while that runs.
     private(set) var changing: String?
@@ -254,6 +258,29 @@ final class MenuModel {
         }
         releasing = nil
         await refreshIfOpen()
+    }
+
+    /// Starts or stops this Mac's serve handing out VMs, here and to its pool.
+    func setOffering(_ on: Bool) async {
+        await ask(ServeRequest(op: "offer", offering: on))
+    }
+
+    /// Sends `request` to this Mac's serve, never through the pool, then reads again. True once
+    /// serve did it.
+    @discardableResult
+    private func ask(_ request: ServeRequest) async -> Bool {
+        guard !hosting else { return false }
+        hosting = true
+        hostError = nil
+        defer { hosting = false }
+        do {
+            _ = try await Task.detached { try ServeClient.send(request, local: true) }.value
+        } catch {
+            hostError = Self.message(error)
+            return false
+        }
+        await refreshIfOpen()
+        return true
     }
 
     /// Reads again if the menu is open: a read with it closed would open a pool link nothing closes.

@@ -151,6 +151,12 @@ struct MenuView: View {
                 case let .failed(message):
                     Text(Self.sentence(message)).foregroundStyle(.secondary)
                 case let .ready(mac):
+                    if let offering = mac.offering {
+                        offerRow(offering, inPool: mac.control != nil)
+                    }
+                    if let error = model.hostError {
+                        Text(Self.sentence(error)).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+                    }
                     ForEach(mac.imageSlots, id: \.image) { image in
                         HStack(alignment: .firstTextBaseline) {
                             Text(image.image).fontWeight(.semibold)
@@ -174,6 +180,24 @@ struct MenuView: View {
                     }
                 }
             }
+        }
+    }
+
+    /// Whether serve hands out VMs, with its switch. Off stops no VM in use, so it asks nothing.
+    private func offerRow(_ offering: Bool, inPool: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Offer VMs")
+                Text(!offering ? "Hands out none; VMs in use run until they're released."
+                     : inPool ? "Hands out VMs here and to its pool." : "Hands out VMs on this Mac.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer()
+            Toggle("Offer VMs", isOn: Binding(get: { offering }, set: { on in Task { await model.setOffering(on) } }))
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.mini)
+                .disabled(model.hosting)
         }
     }
 
