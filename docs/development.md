@@ -93,7 +93,12 @@ plane, the pool, read every 2 s while its menu is open and not at all while it's
 it lists as yours is `HeldVM.list` in PaddockClient: a pool slot the control plane marks `yours`
 for the client asking, and a slot of this Mac's that `serve` marks as not from the pool (`pool`).
 Its acquire, view, release and logout run the paddock in `Contents/Helpers` (`Helper`); login
-runs in the app, so the token stays out of process arguments. With `PADDOCK_APP_SNAPSHOT=<png>` it
+runs in the app, so the token stays out of process arguments. Offer, join and leave are
+`ServeRequest`s the app sends over serve's socket, as the CLI does, shown from the `offering`,
+`control` and `linked` that serve's status carries; `LoginAgent.setControl` keeps `--control` in
+serve's plist in step. Set Up serve and Edit (`ServeSetup.swift`) write the plist with
+`LoginAgent.create` and `setArguments`, reading and rewriting serve's images, `--slots` and
+`--memory` with `LoginAgent.ServeSetup`, and list images with `BundleName.images`. With `PADDOCK_APP_SNAPSHOT=<png>` it
 reads once, draws the menu into that PNG and exits, to check it without clicking the menu bar.
 
 The script also builds `paddock-net`, each VM's userspace network stack,
