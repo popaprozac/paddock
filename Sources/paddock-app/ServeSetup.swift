@@ -63,12 +63,13 @@ private struct ServeSetupView: View {
                 }
                 if !editing {
                     Section {
-                        TextField("Join", text: $joinText, prompt: Text("paddock serve <image> --control <url> --join <token>"))
+                        TextField("Join", text: $joinText, prompt: Text("paddock serve <image> --control <url> --join <token>"), axis: .vertical)
+                            .lineLimit(1...6)
                             .font(.body.monospaced())
                     } header: {
                         Text("Pool, if any")
                     } footer: {
-                        Text("Paste the line paddock-control join-token printed, to offer VMs to that pool too.")
+                        Text("Paste what paddock-control join-token printed, the token and the command under it, to offer VMs to that pool too.")
                     }
                 }
                 if let error {

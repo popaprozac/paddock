@@ -37,30 +37,40 @@ public enum ControlEnrollment {
         return identity
     }
 
-    /// The URL and token in the line `paddock-control login-token` prints,
-    /// `paddock login <url> --token <token>`, pasted whole or only from the URL on. Nil without both.
+    /// The URL and token in what `paddock-control login-token` prints, pasted whole: the token on a
+    /// line of its own, then `paddock login <url> --token <token>`, or that line with the token in
+    /// it. Nil without both.
     public static func loginLine(_ text: String) -> (url: String, token: String)? {
-        tokenLine(text, flags: ["--token"])
+        tokenLine(text, flags: ["--token"], kind: .client)
     }
 
-    /// The URL and token in the line `paddock-control join-token` prints,
-    /// `paddock serve <image> --control <url> --join <token>`, or in `paddock join <url> --token <token>`.
+    /// The URL and token in what `paddock-control join-token` prints, pasted whole, as for
+    /// `loginLine`, its command `paddock serve <image> --control <url> --join <token>`; or in
+    /// `paddock join <url> --token <token>`.
     public static func joinLine(_ text: String) -> (url: String, token: String)? {
-        tokenLine(text, flags: ["--join", "--token"])
+        tokenLine(text, flags: ["--join", "--token"], kind: .host)
     }
 
-    private static func tokenLine(_ text: String, flags: [String]) -> (url: String, token: String)? {
-        let words = text.split(whereSeparator: \.isWhitespace).map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "\"'")) }
+    /// The first https URL in `text`, as later ones are the control plane's other addresses, and
+    /// the token after one of `flags` or alone as a word, by `kind`'s prefix. A `<token>` left in
+    /// the command is a placeholder, not the token.
+    private static func tokenLine(_ text: String, flags: [String], kind: ControlLink.Kind) -> (url: String, token: String)? {
+        let words = text.split(whereSeparator: \.isWhitespace).map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "\"',")) }
         var url: String?, token: String?
+        func take(_ value: String) {
+            if !value.hasPrefix("<") { token = value }
+        }
         var index = 0
         while index < words.count {
             let word = words[index]
             if flags.contains(word), index + 1 < words.count {
-                token = words[index + 1]
+                take(words[index + 1])
                 index += 1
             } else if let flag = flags.first(where: { word.hasPrefix($0 + "=") }) {
-                token = String(word.dropFirst(flag.count + 1))
-            } else if word.hasPrefix("https://") {
+                take(String(word.dropFirst(flag.count + 1)))
+            } else if word.hasPrefix(kind.tokenPrefix + ".") {
+                token = word
+            } else if word.hasPrefix("https://"), url == nil {
                 url = word
             }
             index += 1

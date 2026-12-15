@@ -242,9 +242,10 @@ struct MenuView: View {
 
     /// The line `paddock-control join-token` printed, pasted in, and Join.
     @ViewBuilder private var joinForm: some View {
-        Text("Paste the line paddock-control join-token printed where the control plane runs.")
+        Text("Paste what paddock-control join-token printed where the control plane runs: the token and the command under it.")
             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        TextField("paddock serve <image> --control <url> --join <token>", text: $joinText)
+        TextField("paddock serve <image> --control <url> --join <token>", text: $joinText, axis: .vertical)
+            .lineLimit(1...6)
             .textFieldStyle(.roundedBorder)
             .font(.caption.monospaced())
             .onSubmit(joinPool)
@@ -366,9 +367,10 @@ struct MenuView: View {
 
     /// The line `paddock-control login-token` printed, pasted in, and Log In.
     @ViewBuilder private var loginForm: some View {
-        Text("Paste the line paddock-control login-token printed where the control plane runs.")
+        Text("Paste what paddock-control login-token printed where the control plane runs: the token and the command under it.")
             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        TextField("paddock login <url> --token <token>", text: $loginText)
+        TextField("paddock login <url> --token <token>", text: $loginText, axis: .vertical)
+            .lineLimit(1...6)
             .textFieldStyle(.roundedBorder)
             .font(.caption.monospaced())
             .onSubmit(logIn)

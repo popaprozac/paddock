@@ -157,7 +157,7 @@ final class MenuModel {
     func logIn(_ text: String) async -> Bool {
         guard !loggingIn else { return false }
         guard let line = ControlEnrollment.loginLine(text) else {
-            loginError = "Paste the whole line paddock-control login-token printed: paddock login <url> --token <token>."
+            loginError = "Paste what paddock-control login-token printed: the token and the paddock login command under it."
             return false
         }
         loggingIn = true
@@ -272,7 +272,7 @@ final class MenuModel {
     /// to that pool from the next login. True once serve joined.
     func join(_ text: String) async -> Bool {
         guard let line = ControlEnrollment.joinLine(text) else {
-            hostError = "Paste the whole line paddock-control join-token printed: paddock serve <image> --control <url> --join <token>."
+            hostError = "Paste what paddock-control join-token printed: the token and the paddock serve command under it."
             return false
         }
         guard await ask(ServeRequest(op: "join", url: line.url, token: line.token)) else { return false }
@@ -293,7 +293,7 @@ final class MenuModel {
     func setUpServe(_ setup: LoginAgent.ServeSetup, join text: String) async -> String? {
         let joining = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         if joining, ControlEnrollment.joinLine(text) == nil {
-            return "Paste the whole line paddock-control join-token printed, or leave the pool empty."
+            return "Paste what paddock-control join-token printed, the token and the command under it, or leave the pool empty."
         }
         let agent = LoginAgent.serve
         let home = PaddockHome.fromEnvironment()
