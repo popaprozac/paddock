@@ -46,6 +46,7 @@ final class ControlClient {
     private var task: Task<Void, Never>?
     private var socket: URLSessionWebSocketTask?
     private var linked: URLSessionWebSocketTask?  // the socket, once the control plane welcomed this Mac
+    var isLinked: Bool { linked != nil }
 
     /// The removed Mac's link is closed by the control plane, which then refuses it.
     private struct Removed: Error {}
