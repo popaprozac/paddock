@@ -265,6 +265,37 @@ final class MenuModel {
         await ask(ServeRequest(op: "offer", offering: on))
     }
 
+    /// Joins this Mac's serve to the pool in the line `paddock-control join-token` printed, over
+    /// serve's socket so the token stays out of process arguments, and makes serve's plist link
+    /// to that pool from the next login. True once serve joined.
+    func join(_ text: String) async -> Bool {
+        guard let line = ControlEnrollment.joinLine(text) else {
+            hostError = "Paste the whole line paddock-control join-token printed: paddock serve <image> --control <url> --join <token>."
+            return false
+        }
+        guard await ask(ServeRequest(op: "join", url: line.url, token: line.token)) else { return false }
+        await keepInPlist((try? ControlEnrollment.url(line.url))?.absoluteString ?? line.url)
+        return true
+    }
+
+    /// Takes this Mac's serve out of its pool, `force` wiping the VMs the pool holds here, and
+    /// drops the pool from serve's plist.
+    func leave(force: Bool) async {
+        guard await ask(ServeRequest(op: "leave", force: force)) else { return }
+        await keepInPlist(nil)
+    }
+
+    /// serve's plist, if it has one, links to the pool at `url` from its next start, or to none.
+    private func keepInPlist(_ url: String?) async {
+        let agent = LoginAgent.serve
+        guard FileManager.default.fileExists(atPath: agent.plistURL.path) else { return }
+        do {
+            try await Task.detached { try agent.setControl(url) }.value
+        } catch {
+            hostError = "serve changed, but its plist didn't, so the next login won't match: \(Self.message(error))"
+        }
+    }
+
     /// Sends `request` to this Mac's serve, never through the pool, then reads again. True once
     /// serve did it.
     @discardableResult

@@ -93,6 +93,15 @@ public struct LoginAgent: Sendable {
         if loaded { try start() }
     }
 
+    /// Makes serve's plist link to the pool at `url` from its next start, or to none, leaving the
+    /// running serve as it is: Join and Leave change that one, and this keeps the next login in
+    /// step. It never writes a join token, since serve links again with the identity it saved.
+    public func setControl(_ url: String?) throws {
+        let linked = try Self.linking(try read(), to: url)
+        let data = try PropertyListSerialization.data(fromPropertyList: linked, format: .xml, options: 0)
+        try data.write(to: plistURL, options: .atomic)
+    }
+
     private func read() throws -> [String: Any] {
         let data = try Data(contentsOf: plistURL)
         guard let plist = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else {
@@ -118,6 +127,28 @@ public struct LoginAgent: Sendable {
             throw PaddockError("the plist names no program to run")
         }
         plist["AssociatedBundleIdentifiers"] = [bundleID]
+        return plist
+    }
+
+    /// `plist` with `--control url` last in its arguments, or none, and no `--join` token.
+    static func linking(_ plist: [String: Any], to url: String?) throws -> [String: Any] {
+        guard let arguments = plist["ProgramArguments"] as? [String], !arguments.isEmpty else {
+            throw PaddockError("the plist has no arguments to change")
+        }
+        var kept: [String] = []
+        var index = 0
+        while index < arguments.count {
+            let word = arguments[index]
+            if word == "--control" || word == "--join" {
+                index += 2
+                continue
+            }
+            if !word.hasPrefix("--control="), !word.hasPrefix("--join=") { kept.append(word) }
+            index += 1
+        }
+        if let url { kept += ["--control", url] }
+        var plist = plist
+        plist["ProgramArguments"] = kept
         return plist
     }
 

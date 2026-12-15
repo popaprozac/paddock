@@ -7,6 +7,8 @@ struct MenuView: View {
     let model: MenuModel
     @State private var loginShown = false
     @State private var loginText = ""
+    @State private var joinShown = false
+    @State private var joinText = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -153,6 +155,7 @@ struct MenuView: View {
                 case let .ready(mac):
                     if let offering = mac.offering {
                         offerRow(offering, inPool: mac.control != nil)
+                        poolRow(mac)
                     }
                     if let error = model.hostError {
                         Text(Self.sentence(error)).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
@@ -199,6 +202,84 @@ struct MenuView: View {
                 .controlSize(.mini)
                 .disabled(model.hosting)
         }
+    }
+
+    /// The pool this Mac's serve is in, with Leave, or Join… to paste join-token's line.
+    @ViewBuilder private func poolRow(_ mac: MacStatus) -> some View {
+        if let control = mac.control {
+            HStack(alignment: .firstTextBaseline) {
+                Circle().fill(mac.linked == true ? Color.green : Color.gray).frame(width: 7, height: 7)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("In the pool at \(Self.place(control))")
+                    Text(mac.linked == true ? "Linked: the pool hands out its VMs." : "Not linked now; serve keeps trying.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("Leave") {
+                    let held = mac.slots.filter { $0.state == "assigned" && $0.pool == true }.count
+                    guard held == 0 || confirmLeave(held) else { return }
+                    Task { await model.leave(force: held > 0) }
+                }
+                .controlSize(.small)
+                .disabled(model.hosting)
+            }
+        } else if joinShown {
+            joinForm
+        } else {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Not in a pool.").foregroundStyle(.secondary)
+                Spacer()
+                Button("Join…") { joinShown = true }
+                    .controlSize(.small)
+                    .disabled(model.hosting)
+            }
+        }
+    }
+
+    /// The line `paddock-control join-token` printed, pasted in, and Join.
+    @ViewBuilder private var joinForm: some View {
+        Text("Paste the line paddock-control join-token printed where the control plane runs.")
+            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        TextField("paddock serve <image> --control <url> --join <token>", text: $joinText)
+            .textFieldStyle(.roundedBorder)
+            .font(.caption.monospaced())
+            .onSubmit(joinPool)
+        HStack {
+            if model.hosting { ProgressView().controlSize(.small) }
+            Spacer()
+            Button("Cancel") {
+                joinShown = false
+                joinText = ""
+            }
+            Button("Join", action: joinPool).keyboardShortcut(.defaultAction).disabled(model.hosting || joinText.isEmpty)
+        }
+    }
+
+    private func joinPool() {
+        Task {
+            if await model.join(joinText) {
+                joinShown = false
+                joinText = ""
+            }
+        }
+    }
+
+    /// Leaving wipes the VMs the pool holds here: ask first.
+    private func confirmLeave(_ held: Int) -> Bool {
+        let them = held == 1 ? "it" : "them"
+        let alert = NSAlert()
+        alert.messageText = held == 1 ? "The pool holds a VM on this Mac" : "The pool holds \(held) VMs on this Mac"
+        alert.informativeText = "Leaving wipes \(them), so whoever holds \(them) loses \(them) and any work in \(them)."
+        alert.addButton(withTitle: "Leave Anyway")
+        alert.addButton(withTitle: "Cancel")
+        NSApplication.shared.activate()
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
+    /// A pool's host and port, as the Pool section names it.
+    static func place(_ url: String) -> String {
+        guard let parts = URLComponents(string: url), let host = parts.host else { return url }
+        return parts.port.map { "\(host):\($0)" } ?? host
     }
 
     /// serve and the control plane as LaunchAgents: how each is doing, and starting, stopping,

@@ -23,4 +23,15 @@ import Testing
         #expect(ControlEnrollment.loginLine("paddock login https://studio.local:7443 --token") == nil)
         #expect(ControlEnrollment.loginLine("") == nil)
     }
+
+    /// Join takes join-token's serve line, or paddock join's, and nothing else as the token.
+    @Test func readsAJoinLine() throws {
+        let serve = try #require(ControlEnrollment.joinLine("paddock serve <golden image> --control https://studio.local:7443 --join pj1.abc"))
+        #expect(serve.url == "https://studio.local:7443")
+        #expect(serve.token == "pj1.abc")
+        let join = try #require(ControlEnrollment.joinLine("paddock join https://studio.local:7443 --token=pj1.abc"))
+        #expect(join.token == "pj1.abc")
+        #expect(ControlEnrollment.joinLine("paddock serve golden --control https://studio.local:7443") == nil)
+        #expect(ControlEnrollment.loginLine("paddock serve golden --control https://studio.local:7443 --join pj1.abc") == nil)
+    }
 }
