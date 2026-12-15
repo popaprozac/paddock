@@ -90,6 +90,24 @@ import Testing
         #expect(LoginAgent.ServeSetup(arguments: ["/p/paddock", "serve", "golden"]) == LoginAgent.ServeSetup(images: ["golden"], slots: nil, memory: nil))
     }
 
+    /// Join and Leave change serve's plist only when it runs on the app's home, where the serve
+    /// they talk to is.
+    @Test func knowsWhichHomeItRunsOn() throws {
+        let tmp = try TemporaryDirectory()
+        let agent = LoginAgent(label: "dev.paddock.test-\(UUID().uuidString)", helper: "paddock", folder: tmp.url)
+        #expect(!agent.runs(on: PaddockHome(root: URL(fileURLWithPath: "/h"))))
+        try agent.create(arguments: ["/app/paddock", "serve", "golden"], environment: ["PADDOCK_HOME": "/h/"], log: "/tmp/s.log", bundleID: "io.example")
+        #expect(agent.runs(on: PaddockHome(root: URL(fileURLWithPath: "/h"))))
+        #expect(!agent.runs(on: PaddockHome(root: URL(fileURLWithPath: "/x"))))
+
+        let plain = LoginAgent(label: "dev.paddock.test-\(UUID().uuidString)", helper: "paddock", folder: tmp.url)
+        try PropertyListSerialization.data(fromPropertyList: ["ProgramArguments": ["/p/paddock", "serve"]], format: .xml, options: 0)
+            .write(to: plain.plistURL)
+        var environment = ProcessInfo.processInfo.environment
+        environment["PADDOCK_HOME"] = nil
+        #expect(plain.runs(on: PaddockHome.fromEnvironment(environment)))
+    }
+
     /// Set Up writes the plist docs/hosts.md describes, and never over one that's there.
     @Test func createsAPlistOnce() throws {
         let tmp = try TemporaryDirectory()

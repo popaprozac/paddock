@@ -96,7 +96,8 @@ Its acquire, view, release and logout run the paddock in `Contents/Helpers` (`He
 runs in the app, so the token stays out of process arguments. Offer, join and leave are
 `ServeRequest`s the app sends over serve's socket, as the CLI does, shown from the `offering`,
 `control` and `linked` that serve's status carries; `LoginAgent.setControl` keeps `--control` in
-serve's plist in step. Set Up serve and Edit (`ServeSetup.swift`) write the plist with
+serve's plist in step, and it and Edit touch the plist only when `LoginAgent.runs(on:)` the app's
+home, as a plist on another home is another serve's. Set Up serve and Edit (`ServeSetup.swift`) write the plist with
 `LoginAgent.create` and `setArguments`, reading and rewriting serve's images, `--slots` and
 `--memory` with `LoginAgent.ServeSetup`, and list images with `BundleName.images`. With `PADDOCK_APP_SNAPSHOT=<png>` it
 reads once, draws the menu into that PNG and exits, to check it without clicking the menu bar.

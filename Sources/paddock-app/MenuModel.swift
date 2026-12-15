@@ -35,6 +35,8 @@ final class MenuModel {
         var runsThisApp: Bool
         /// The binary at its path is newer than the process running: a restart runs the new build.
         var newerBuild: Bool
+        /// It runs on this app's paddock home, so its serve is the one this app shows.
+        var onThisHome: Bool
         var id: String { agent.label }
     }
 
@@ -339,10 +341,11 @@ final class MenuModel {
         return nil
     }
 
-    /// serve's plist, if it has one, links to the pool at `url` from its next start, or to none.
+    /// serve's plist, if it has one for the serve this app talks to, on this app's home, links to
+    /// the pool at `url` from its next start, or to none. A plist on another home is another serve's.
     private func keepInPlist(_ url: String?) async {
         let agent = LoginAgent.serve
-        guard FileManager.default.fileExists(atPath: agent.plistURL.path) else { return }
+        guard agent.runs(on: PaddockHome.fromEnvironment()) else { return }
         do {
             try await Task.detached { try agent.setControl(url) }.value
         } catch {
@@ -409,6 +412,7 @@ final class MenuModel {
     }
 
     private func readAgents() async {
+        let home = PaddockHome.fromEnvironment()
         agents = await Task.detached {
             [(LoginAgent.serve, "serve"), (LoginAgent.control, "Control plane")].compactMap { agent, name in
                 let status = agent.status()
@@ -420,7 +424,8 @@ final class MenuModel {
                    let built = (try? FileManager.default.attributesOfItem(atPath: program))?[.modificationDate] as? Date {
                     newer = built > since
                 }
-                return Agent(agent: agent, name: name, status: status, runsThisApp: program == helper, newerBuild: newer)
+                return Agent(agent: agent, name: name, status: status, runsThisApp: program == helper, newerBuild: newer,
+                             onThisHome: agent.runs(on: home))
             }
         }.value
     }

@@ -291,7 +291,9 @@ struct MenuView: View {
     private var atLogin: some View {
         Section(title: "At login") {
             ForEach(model.agents) { agent in
-                let edit = agent.agent.label == LoginAgent.serve.label ? { ServeSetupWindow.show(model: model, editing: true) } : nil
+                // On another home, the plist is another serve's, with other images.
+                let edit = agent.agent.label == LoginAgent.serve.label && agent.onThisHome
+                    ? { ServeSetupWindow.show(model: model, editing: true) } : nil
                 AgentRow(agent: agent, changing: model.changing == agent.agent.label, idle: model.changing == nil, edit: edit) { action in
                     guard confirm(action, agent) else { return }
                     Task { await model.perform(action, on: agent.agent) }

@@ -183,6 +183,15 @@ public struct LoginAgent: Sendable {
         }
     }
 
+    /// Whether the plist runs its program on `home`: the PADDOCK_HOME it sets, else the default
+    /// home. The app's serve and the plist's are the same serve only then.
+    public func runs(on home: PaddockHome) -> Bool {
+        guard let plist = try? read() else { return false }
+        var environment = ProcessInfo.processInfo.environment
+        environment["PADDOCK_HOME"] = (plist["EnvironmentVariables"] as? [String: String])?["PADDOCK_HOME"]
+        return PaddockHome.fromEnvironment(environment).root.standardizedFileURL.path == home.root.standardizedFileURL.path
+    }
+
     /// Makes serve's plist link to the pool at `url` from its next start, or to none, leaving the
     /// running serve as it is: Join and Leave change that one, and this keeps the next login in
     /// step. It never writes a join token, since serve links again with the identity it saved.
