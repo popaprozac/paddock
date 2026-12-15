@@ -71,6 +71,12 @@ public enum BundleName {
         "\(stem)-\(saved ? "saved" : shortID())"
     }
 
+    /// The VMs among `names`, those in a paddock home's vms folder, that serve could offer: all
+    /// but its slots' bundles, sorted.
+    public static func images(among names: [String]) -> [String] {
+        names.filter { name in !names.contains { $0 != name && isSlotBundle(name, of: $0) } }.sorted()
+    }
+
     /// Whether `name` is one serve gives its slots' bundles for `source`: "<source>-slot<n>-<id>"
     /// and then "-saved" or "-<id>", each id 6 lowercase hex digits, so what a killed serve left
     /// can be told from a VM someone named.

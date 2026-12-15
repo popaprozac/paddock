@@ -285,6 +285,60 @@ final class MenuModel {
         await keepInPlist(nil)
     }
 
+    /// Sets serve up at login for `setup`: a plist running this app's paddock on this app's home,
+    /// loaded now; then, with a join line, joins that pool once serve listens. Nil once done, else
+    /// why not.
+    func setUpServe(_ setup: LoginAgent.ServeSetup, join text: String) async -> String? {
+        let joining = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if joining, ControlEnrollment.joinLine(text) == nil {
+            return "Paste the whole line paddock-control join-token printed, or leave the pool empty."
+        }
+        let agent = LoginAgent.serve
+        let home = PaddockHome.fromEnvironment()
+        let arguments = setup.arguments(program: Self.helperURL(agent).path, keeping: [])
+        let log = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/paddock-serve.log").path
+        let bundleID = Self.bundleID
+        do {
+            try await Task.detached {
+                try agent.create(arguments: arguments, environment: ["PADDOCK_HOME": home.root.path], log: log, bundleID: bundleID)
+                try agent.start()
+            }.value
+        } catch {
+            await readAgents()
+            return Self.message(error)
+        }
+        await readAgents()
+        guard joining else { return nil }
+        // serve listens before it boots anything, so the join can go once its socket is there.
+        var waited = 0
+        while !FileManager.default.fileExists(atPath: home.socketURL.path), waited < 60 {
+            try? await Task.sleep(for: .milliseconds(500))
+            waited += 1
+        }
+        guard await join(text) else {
+            return "serve is set up but not in the pool: \(hostError ?? "it didn't answer"). Try Join… under This Mac."
+        }
+        return nil
+    }
+
+    /// Gives serve's plist `setup`'s images, slots and memory, keeping its program and every
+    /// other option, and restarts serve if it runs, so it takes them now. Nil once done, else why not.
+    func editServe(_ setup: LoginAgent.ServeSetup) async -> String? {
+        let agent = LoginAgent.serve
+        let fallback = Self.helperURL(agent).path
+        do {
+            try await Task.detached {
+                let arguments = try agent.arguments()
+                try agent.setArguments(setup.arguments(program: arguments.first ?? fallback, keeping: arguments))
+                if case .running = agent.status().state { try agent.restart() }
+            }.value
+        } catch {
+            return Self.message(error)
+        }
+        await readAgents()
+        return nil
+    }
+
     /// serve's plist, if it has one, links to the pool at `url` from its next start, or to none.
     private func keepInPlist(_ url: String?) async {
         let agent = LoginAgent.serve
@@ -329,7 +383,7 @@ final class MenuModel {
         changing = agent.label
         agentError = nil
         let helper = Self.helperURL(agent)
-        let bundleID = Bundle.main.bundleIdentifier ?? "io.github.popaprozac.paddock"
+        let bundleID = Self.bundleID
         do {
             try await Task.detached {
                 switch action {
@@ -345,6 +399,9 @@ final class MenuModel {
         changing = nil
         await readAgents()
     }
+
+    /// The app, as agents name it in Login Items.
+    private static var bundleID: String { Bundle.main.bundleIdentifier ?? "io.github.popaprozac.paddock" }
 
     /// Where this app keeps the agent's binary.
     nonisolated static func helperURL(_ agent: LoginAgent) -> URL {

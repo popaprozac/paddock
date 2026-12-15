@@ -93,6 +93,96 @@ public struct LoginAgent: Sendable {
         if loaded { try start() }
     }
 
+    /// Writes a new plist as docs/hosts.md describes, running `arguments` with `environment`,
+    /// output to `log` and the app named in Login Items, without loading it. Fails if one is there.
+    public func create(arguments: [String], environment: [String: String], log: String, bundleID: String) throws {
+        guard !FileManager.default.fileExists(atPath: plistURL.path) else {
+            throw PaddockError("\(plistURL.path) is there already")
+        }
+        let plist: [String: Any] = [
+            "Label": label,
+            "ProgramArguments": arguments,
+            "EnvironmentVariables": environment,
+            "LimitLoadToSessionType": "Aqua",
+            "RunAtLoad": true,
+            "KeepAlive": ["SuccessfulExit": false],
+            "StandardOutPath": log,
+            "StandardErrorPath": log,
+            "AssociatedBundleIdentifiers": [bundleID],
+        ]
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0).write(to: plistURL, options: .atomic)
+    }
+
+    /// The arguments the plist runs, its program first.
+    public func arguments() throws -> [String] {
+        guard let arguments = try read()["ProgramArguments"] as? [String] else {
+            throw PaddockError("\(plistURL.path) has no arguments")
+        }
+        return arguments
+    }
+
+    /// Runs `arguments` from its next start, changing nothing else in the plist.
+    public func setArguments(_ arguments: [String]) throws {
+        var plist = try read()
+        plist["ProgramArguments"] = arguments
+        try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0).write(to: plistURL, options: .atomic)
+    }
+
+    /// What serve's arguments ask for that Set Up and Edit change: its images, and --slots and
+    /// --memory when given. Everything else in them stays as it is.
+    public struct ServeSetup: Equatable, Sendable {
+        public var images: [String]
+        public var slots: Int?
+        public var memory: Int?
+
+        public init(images: [String], slots: Int?, memory: Int?) {
+            self.images = images
+            self.slots = slots
+            self.memory = memory
+        }
+
+        /// serve's options that take a value, so the word after one isn't an image.
+        private static let valued: Set = ["--slots", "--warm", "--memory", "--control", "--join"]
+
+        /// Reads `arguments`, the program, then serve, its images and its options.
+        public init(arguments: [String]) {
+            self.init(images: [], slots: nil, memory: nil)
+            var words = arguments.drop { $0 != "serve" }.dropFirst().makeIterator()
+            while let word = words.next() {
+                let (flag, inline) = Self.split(word)
+                guard flag.hasPrefix("--") else {
+                    images.append(word)
+                    continue
+                }
+                let value = Self.valued.contains(flag) ? inline ?? words.next() : nil
+                if flag == "--slots" { slots = value.flatMap { Int($0) } }
+                if flag == "--memory" { memory = value.flatMap { Int($0) } }
+            }
+        }
+
+        /// `arguments` with these images, --slots and --memory in place of theirs, run by `program`.
+        public func arguments(program: String, keeping arguments: [String]) -> [String] {
+            var kept: [String] = []
+            var words = arguments.drop { $0 != "serve" }.dropFirst().makeIterator()
+            while let word = words.next() {
+                let (flag, inline) = Self.split(word)
+                guard flag.hasPrefix("--") else { continue }  // an image
+                let value = Self.valued.contains(flag) && inline == nil ? words.next() : nil
+                if flag == "--slots" || flag == "--memory" { continue }
+                kept.append(word)
+                if let value { kept.append(value) }
+            }
+            return [program, "serve"] + images + kept
+                + (slots.map { ["--slots", String($0)] } ?? []) + (memory.map { ["--memory", String($0)] } ?? [])
+        }
+
+        private static func split(_ word: String) -> (flag: String, value: String?) {
+            guard word.hasPrefix("--"), let equals = word.firstIndex(of: "=") else { return (word, nil) }
+            return (String(word[..<equals]), String(word[word.index(after: equals)...]))
+        }
+    }
+
     /// Makes serve's plist link to the pool at `url` from its next start, or to none, leaving the
     /// running serve as it is: Join and Leave change that one, and this keeps the next login in
     /// step. It never writes a join token, since serve links again with the identity it saved.

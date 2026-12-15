@@ -128,6 +128,13 @@ import Virtualization
 
     /// The names serve gives a slot's bundles are ones a later serve knows to delete, and valid
     /// bundle names, even for a source name as long as one can be.
+    /// Set Up serve offers the VMs in vms/ but not serve's slots' bundles.
+    @Test func listsImagesWithoutSlotBundles() {
+        let names = ["windows-slot2-c09765-4052e1", "ubuntu-desktop", "windows", "ubuntu-desktop-slot1-c47564-saved", "mine"]
+        #expect(BundleName.images(among: names) == ["mine", "ubuntu-desktop", "windows"])
+        #expect(BundleName.images(among: []) == [])
+    }
+
     @Test func slotBundleNamesAreOnesServeKnows() throws {
         for source in ["golden", String(repeating: "s", count: 64)] {
             let stem = BundleName.slotStem(12, of: source)

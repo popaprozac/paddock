@@ -145,7 +145,11 @@ struct MenuView: View {
         Section(title: "This Mac") {
             if !model.serving {
                 Text("paddock serve isn't running on this Mac.").foregroundStyle(.secondary)
-                Text("paddock serve <image>").font(.caption.monospaced()).textSelection(.enabled)
+                if model.agents.contains(where: { $0.agent.label == LoginAgent.serve.label }) {
+                    Text("paddock serve <image>").font(.caption.monospaced()).textSelection(.enabled)
+                } else {
+                    Button("Set Up serve…") { ServeSetupWindow.show(model: model, editing: false) }
+                }
             } else {
                 switch model.thisMac {
                 case .loading:
@@ -287,7 +291,8 @@ struct MenuView: View {
     private var atLogin: some View {
         Section(title: "At login") {
             ForEach(model.agents) { agent in
-                AgentRow(agent: agent, changing: model.changing == agent.agent.label, idle: model.changing == nil) { action in
+                let edit = agent.agent.label == LoginAgent.serve.label ? { ServeSetupWindow.show(model: model, editing: true) } : nil
+                AgentRow(agent: agent, changing: model.changing == agent.agent.label, idle: model.changing == nil, edit: edit) { action in
                     guard confirm(action, agent) else { return }
                     Task { await model.perform(action, on: agent.agent) }
                 }
@@ -300,14 +305,19 @@ struct MenuView: View {
 
     /// serve deletes its slots' VMs as it stops, held ones too: ask first when one is in use.
     private func confirm(_ action: MenuModel.Action, _ agent: MenuModel.Agent) -> Bool {
-        guard agent.agent.label == LoginAgent.serve.label, action != .start,
-              case let .ready(mac) = model.thisMac else { return true }
+        guard agent.agent.label == LoginAgent.serve.label, action != .start else { return true }
+        return Self.confirmStopping(model.thisMac, anyway: "\(action.rawValue) Anyway")
+    }
+
+    /// Asks before stopping serve while a VM of `thisMac` is in use; true to go ahead.
+    static func confirmStopping(_ thisMac: MenuModel.Reading<MacStatus>, anyway: String) -> Bool {
+        guard case let .ready(mac) = thisMac else { return true }
         let inUse = mac.slots.filter { $0.state == "assigned" }.count
         guard inUse > 0 else { return true }
         let alert = NSAlert()
         alert.messageText = inUse == 1 ? "A VM is in use on this Mac" : "\(inUse) VMs are in use on this Mac"
         alert.informativeText = "serve deletes its VMs as it stops, so whoever holds \(inUse == 1 ? "it" : "them") loses \(inUse == 1 ? "it" : "them") and any work in \(inUse == 1 ? "it" : "them")."
-        alert.addButton(withTitle: "\(action.rawValue) Anyway")
+        alert.addButton(withTitle: anyway)
         alert.addButton(withTitle: "Cancel")
         NSApplication.shared.activate()
         return alert.runModal() == .alertFirstButtonReturn
@@ -427,6 +437,7 @@ private struct AgentRow: View {
     let agent: MenuModel.Agent
     let changing: Bool
     let idle: Bool
+    let edit: (() -> Void)?  // serve's images, slots and memory, in a window
     let act: (MenuModel.Action) -> Void
 
     var body: some View {
@@ -445,6 +456,9 @@ private struct AgentRow: View {
                             Button("Stop") { act(.stop) }
                         } else {
                             Button("Start") { act(.start) }
+                        }
+                        if let edit {
+                            Button("Edit…", action: edit)
                         }
                         if let log = agent.status.log {
                             Button("Show Log") { NSWorkspace.shared.open(URL(fileURLWithPath: log)) }
