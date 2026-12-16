@@ -13,9 +13,12 @@ enum ServeSetupWindow {
         let window = NSWindow(contentRect: .zero, styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.title = editing ? "Edit serve" : "Set Up serve"
         window.isReleasedWhenClosed = false
-        window.contentViewController = NSHostingController(rootView: ServeSetupView(model: model, editing: editing) { [weak window] in
+        let controller = NSHostingController(rootView: ServeSetupView(model: model, editing: editing) { [weak window] in
             window?.close()
         })
+        window.contentViewController = controller
+        // The window takes its size only as it draws, so size it first, or it centers at no height.
+        window.setContentSize(controller.view.fittingSize)
         window.center()
         self.window = window
         NSApplication.shared.activate()
@@ -30,13 +33,25 @@ private struct ServeSetupView: View {
     let editing: Bool
     let close: () -> Void
 
-    @State private var available: [String] = []
-    @State private var chosen: Set<String> = []
-    @State private var slots = 2
-    @State private var memory = ""
+    @State private var available: [String]
+    @State private var chosen: Set<String>
+    @State private var slots: Int
+    @State private var memory: String
     @State private var joinText = ""
     @State private var busy = false
     @State private var error: String?
+
+    init(model: MenuModel, editing: Bool, close: @escaping () -> Void) {
+        self.model = model
+        self.editing = editing
+        self.close = close
+        // Read before the first layout, so the window opens at its full height.
+        let start = Self.start(editing: editing)
+        _available = State(initialValue: start.available)
+        _chosen = State(initialValue: start.chosen)
+        _slots = State(initialValue: start.slots)
+        _memory = State(initialValue: start.memory)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -77,6 +92,8 @@ private struct ServeSetupView: View {
                 }
             }
             .formStyle(.grouped)
+            // A grouped Form scrolls, so it has no height of its own: the window would give it none.
+            .fixedSize(horizontal: false, vertical: true)
             HStack {
                 if busy { ProgressView().controlSize(.small) }
                 Spacer()
@@ -88,22 +105,18 @@ private struct ServeSetupView: View {
             .padding([.horizontal, .bottom], 20)
         }
         .frame(width: 440)
-        .onAppear(perform: load)
     }
 
     /// The VMs in vms/, and for Edit, what serve's plist asks for now, its images first in order.
-    private func load() {
+    private static func start(editing: Bool) -> (available: [String], chosen: Set<String>, slots: Int, memory: String) {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: PaddockHome.fromEnvironment().vmsDirectory.path)) ?? []
         let images = BundleName.images(among: names.filter { !$0.hasPrefix(".") })
         guard editing, let arguments = try? LoginAgent.serve.arguments() else {
-            available = images
-            return
+            return (images, [], 2, "")
         }
         let setup = LoginAgent.ServeSetup(arguments: arguments)
-        available = setup.images + images.filter { !setup.images.contains($0) }
-        chosen = Set(setup.images)
-        slots = setup.slots ?? 2
-        memory = setup.memory.map(String.init) ?? ""
+        return (setup.images + images.filter { !setup.images.contains($0) }, Set(setup.images), setup.slots ?? 2,
+                setup.memory.map(String.init) ?? "")
     }
 
     private func save() {
