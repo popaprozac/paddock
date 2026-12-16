@@ -7,6 +7,8 @@ struct MenuView: View {
     let model: MenuModel
     @State private var loginShown = false
     @State private var loginText = ""
+    @State private var joinShown = false
+    @State private var joinText = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -143,7 +145,11 @@ struct MenuView: View {
         Section(title: "This Mac") {
             if !model.serving {
                 Text("paddock serve isn't running on this Mac.").foregroundStyle(.secondary)
-                Text("paddock serve <image>").font(.caption.monospaced()).textSelection(.enabled)
+                if model.agents.contains(where: { $0.agent.label == LoginAgent.serve.label }) {
+                    Text("paddock serve <image>").font(.caption.monospaced()).textSelection(.enabled)
+                } else {
+                    Button("Set Up serve…") { ServeSetupWindow.show(model: model, editing: false) }
+                }
             } else {
                 switch model.thisMac {
                 case .loading:
@@ -151,6 +157,13 @@ struct MenuView: View {
                 case let .failed(message):
                     Text(Self.sentence(message)).foregroundStyle(.secondary)
                 case let .ready(mac):
+                    if let offering = mac.offering {
+                        offerRow(offering, inPool: mac.control != nil)
+                        poolRow(mac)
+                    }
+                    if let error = model.hostError {
+                        Text(Self.sentence(error)).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+                    }
                     ForEach(mac.imageSlots, id: \.image) { image in
                         HStack(alignment: .firstTextBaseline) {
                             Text(image.image).fontWeight(.semibold)
@@ -177,12 +190,112 @@ struct MenuView: View {
         }
     }
 
+    /// Whether serve hands out VMs, with its switch. Off stops no VM in use, so it asks nothing.
+    private func offerRow(_ offering: Bool, inPool: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Offer VMs")
+                Text(!offering ? "Hands out none; VMs in use run until they're released."
+                     : inPool ? "Hands out VMs here and to its pool." : "Hands out VMs on this Mac.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer()
+            Toggle("Offer VMs", isOn: Binding(get: { offering }, set: { on in Task { await model.setOffering(on) } }))
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.mini)
+                .disabled(model.hosting)
+        }
+    }
+
+    /// The pool this Mac's serve is in, with Leave, or Join… to paste join-token's line.
+    @ViewBuilder private func poolRow(_ mac: MacStatus) -> some View {
+        if let control = mac.control {
+            HStack(alignment: .firstTextBaseline) {
+                Circle().fill(mac.linked == true ? Color.green : Color.gray).frame(width: 7, height: 7)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("In the pool at \(Self.place(control))")
+                    Text(mac.linked == true ? "Linked: the pool hands out its VMs." : "Not linked now; serve keeps trying.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("Leave") {
+                    let held = mac.slots.filter { $0.state == "assigned" && $0.pool == true }.count
+                    guard held == 0 || confirmLeave(held) else { return }
+                    Task { await model.leave(force: held > 0) }
+                }
+                .controlSize(.small)
+                .disabled(model.hosting)
+            }
+        } else if joinShown {
+            joinForm
+        } else {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Not in a pool.").foregroundStyle(.secondary)
+                Spacer()
+                Button("Join…") { joinShown = true }
+                    .controlSize(.small)
+                    .disabled(model.hosting)
+            }
+        }
+    }
+
+    /// The line `paddock-control join-token` printed, pasted in, and Join.
+    @ViewBuilder private var joinForm: some View {
+        Text("Paste what paddock-control join-token printed where the control plane runs: the token and the command under it.")
+            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        TextField("paddock serve <image> --control <url> --join <token>", text: $joinText, axis: .vertical)
+            .lineLimit(1...6)
+            .textFieldStyle(.roundedBorder)
+            .font(.caption.monospaced())
+            .onSubmit(joinPool)
+        HStack {
+            if model.hosting { ProgressView().controlSize(.small) }
+            Spacer()
+            Button("Cancel") {
+                joinShown = false
+                joinText = ""
+            }
+            Button("Join", action: joinPool).keyboardShortcut(.defaultAction).disabled(model.hosting || joinText.isEmpty)
+        }
+    }
+
+    private func joinPool() {
+        Task {
+            if await model.join(joinText) {
+                joinShown = false
+                joinText = ""
+            }
+        }
+    }
+
+    /// Leaving wipes the VMs the pool holds here: ask first.
+    private func confirmLeave(_ held: Int) -> Bool {
+        let them = held == 1 ? "it" : "them"
+        let alert = NSAlert()
+        alert.messageText = held == 1 ? "The pool holds a VM on this Mac" : "The pool holds \(held) VMs on this Mac"
+        alert.informativeText = "Leaving wipes \(them), so whoever holds \(them) loses \(them) and any work in \(them)."
+        alert.addButton(withTitle: "Leave Anyway")
+        alert.addButton(withTitle: "Cancel")
+        NSApplication.shared.activate()
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
+    /// A pool's host and port, as the Pool section names it.
+    static func place(_ url: String) -> String {
+        guard let parts = URLComponents(string: url), let host = parts.host else { return url }
+        return parts.port.map { "\(host):\($0)" } ?? host
+    }
+
     /// serve and the control plane as LaunchAgents: how each is doing, and starting, stopping,
     /// restarting or moving it onto this app's binaries.
     private var atLogin: some View {
         Section(title: "At login") {
             ForEach(model.agents) { agent in
-                AgentRow(agent: agent, changing: model.changing == agent.agent.label, idle: model.changing == nil) { action in
+                // On another home, the plist is another serve's, with other images.
+                let edit = agent.agent.label == LoginAgent.serve.label && agent.onThisHome
+                    ? { ServeSetupWindow.show(model: model, editing: true) } : nil
+                AgentRow(agent: agent, changing: model.changing == agent.agent.label, idle: model.changing == nil, edit: edit) { action in
                     guard confirm(action, agent) else { return }
                     Task { await model.perform(action, on: agent.agent) }
                 }
@@ -195,14 +308,19 @@ struct MenuView: View {
 
     /// serve deletes its slots' VMs as it stops, held ones too: ask first when one is in use.
     private func confirm(_ action: MenuModel.Action, _ agent: MenuModel.Agent) -> Bool {
-        guard agent.agent.label == LoginAgent.serve.label, action != .start,
-              case let .ready(mac) = model.thisMac else { return true }
+        guard agent.agent.label == LoginAgent.serve.label, action != .start else { return true }
+        return Self.confirmStopping(model.thisMac, anyway: "\(action.rawValue) Anyway")
+    }
+
+    /// Asks before stopping serve while a VM of `thisMac` is in use; true to go ahead.
+    static func confirmStopping(_ thisMac: MenuModel.Reading<MacStatus>, anyway: String) -> Bool {
+        guard case let .ready(mac) = thisMac else { return true }
         let inUse = mac.slots.filter { $0.state == "assigned" }.count
         guard inUse > 0 else { return true }
         let alert = NSAlert()
         alert.messageText = inUse == 1 ? "A VM is in use on this Mac" : "\(inUse) VMs are in use on this Mac"
         alert.informativeText = "serve deletes its VMs as it stops, so whoever holds \(inUse == 1 ? "it" : "them") loses \(inUse == 1 ? "it" : "them") and any work in \(inUse == 1 ? "it" : "them")."
-        alert.addButton(withTitle: "\(action.rawValue) Anyway")
+        alert.addButton(withTitle: anyway)
         alert.addButton(withTitle: "Cancel")
         NSApplication.shared.activate()
         return alert.runModal() == .alertFirstButtonReturn
@@ -249,9 +367,10 @@ struct MenuView: View {
 
     /// The line `paddock-control login-token` printed, pasted in, and Log In.
     @ViewBuilder private var loginForm: some View {
-        Text("Paste the line paddock-control login-token printed where the control plane runs.")
+        Text("Paste what paddock-control login-token printed where the control plane runs: the token and the command under it.")
             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        TextField("paddock login <url> --token <token>", text: $loginText)
+        TextField("paddock login <url> --token <token>", text: $loginText, axis: .vertical)
+            .lineLimit(1...6)
             .textFieldStyle(.roundedBorder)
             .font(.caption.monospaced())
             .onSubmit(logIn)
@@ -322,6 +441,7 @@ private struct AgentRow: View {
     let agent: MenuModel.Agent
     let changing: Bool
     let idle: Bool
+    let edit: (() -> Void)?  // serve's images, slots and memory, in a window
     let act: (MenuModel.Action) -> Void
 
     var body: some View {
@@ -340,6 +460,9 @@ private struct AgentRow: View {
                             Button("Stop") { act(.stop) }
                         } else {
                             Button("Start") { act(.start) }
+                        }
+                        if let edit {
+                            Button("Edit…", action: edit)
                         }
                         if let log = agent.status.log {
                             Button("Show Log") { NSWorkspace.shared.open(URL(fileURLWithPath: log)) }

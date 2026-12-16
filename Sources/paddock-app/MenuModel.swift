@@ -35,6 +35,8 @@ final class MenuModel {
         var runsThisApp: Bool
         /// The binary at its path is newer than the process running: a restart runs the new build.
         var newerBuild: Bool
+        /// It runs on this app's paddock home, so its serve is the one this app shows.
+        var onThisHome: Bool
         var id: String { agent.label }
     }
 
@@ -75,6 +77,10 @@ final class MenuModel {
     /// Logging in or out, while that runs, and why the last try failed.
     private(set) var loggingIn = false
     private(set) var loginError: String?
+
+    /// Offering, joining or leaving, while that runs, and why the last one failed.
+    private(set) var hosting = false
+    private(set) var hostError: String?
 
     private(set) var agents: [Agent] = []
     /// The label of the agent being started, stopped or moved, while that runs.
@@ -151,7 +157,7 @@ final class MenuModel {
     func logIn(_ text: String) async -> Bool {
         guard !loggingIn else { return false }
         guard let line = ControlEnrollment.loginLine(text) else {
-            loginError = "Paste the whole line paddock-control login-token printed: paddock login <url> --token <token>."
+            loginError = "Paste what paddock-control login-token printed: the token and the paddock login command under it."
             return false
         }
         loggingIn = true
@@ -256,6 +262,115 @@ final class MenuModel {
         await refreshIfOpen()
     }
 
+    /// Starts or stops this Mac's serve handing out VMs, here and to its pool.
+    func setOffering(_ on: Bool) async {
+        await ask(ServeRequest(op: "offer", offering: on))
+    }
+
+    /// Joins this Mac's serve to the pool in the line `paddock-control join-token` printed, over
+    /// serve's socket so the token stays out of process arguments, and makes serve's plist link
+    /// to that pool from the next login. True once serve joined.
+    func join(_ text: String) async -> Bool {
+        guard let line = ControlEnrollment.joinLine(text) else {
+            hostError = "Paste what paddock-control join-token printed: the token and the paddock serve command under it."
+            return false
+        }
+        guard await ask(ServeRequest(op: "join", url: line.url, token: line.token)) else { return false }
+        await keepInPlist((try? ControlEnrollment.url(line.url))?.absoluteString ?? line.url)
+        return true
+    }
+
+    /// Takes this Mac's serve out of its pool, `force` wiping the VMs the pool holds here, and
+    /// drops the pool from serve's plist.
+    func leave(force: Bool) async {
+        guard await ask(ServeRequest(op: "leave", force: force)) else { return }
+        await keepInPlist(nil)
+    }
+
+    /// Sets serve up at login for `setup`: a plist running this app's paddock on this app's home,
+    /// loaded now; then, with a join line, joins that pool once serve listens. Nil once done, else
+    /// why not.
+    func setUpServe(_ setup: LoginAgent.ServeSetup, join text: String) async -> String? {
+        let joining = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if joining, ControlEnrollment.joinLine(text) == nil {
+            return "Paste what paddock-control join-token printed, the token and the command under it, or leave the pool empty."
+        }
+        let agent = LoginAgent.serve
+        let home = PaddockHome.fromEnvironment()
+        let arguments = setup.arguments(program: Self.helperURL(agent).path, keeping: [])
+        let log = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/paddock-serve.log").path
+        let bundleID = Self.bundleID
+        do {
+            try await Task.detached {
+                try agent.create(arguments: arguments, environment: ["PADDOCK_HOME": home.root.path], log: log, bundleID: bundleID)
+                try agent.start()
+            }.value
+        } catch {
+            await readAgents()
+            return Self.message(error)
+        }
+        await readAgents()
+        guard joining else { return nil }
+        // serve listens before it boots anything, so the join can go once its socket is there.
+        var waited = 0
+        while !FileManager.default.fileExists(atPath: home.socketURL.path), waited < 60 {
+            try? await Task.sleep(for: .milliseconds(500))
+            waited += 1
+        }
+        guard await join(text) else {
+            return "serve is set up but not in the pool: \(hostError ?? "it didn't answer"). Try Join… under This Mac."
+        }
+        return nil
+    }
+
+    /// Gives serve's plist `setup`'s images, slots and memory, keeping its program and every
+    /// other option, and restarts serve if it runs, so it takes them now. Nil once done, else why not.
+    func editServe(_ setup: LoginAgent.ServeSetup) async -> String? {
+        let agent = LoginAgent.serve
+        let fallback = Self.helperURL(agent).path
+        do {
+            try await Task.detached {
+                let arguments = try agent.arguments()
+                try agent.setArguments(setup.arguments(program: arguments.first ?? fallback, keeping: arguments))
+                if case .running = agent.status().state { try agent.restart() }
+            }.value
+        } catch {
+            return Self.message(error)
+        }
+        await readAgents()
+        return nil
+    }
+
+    /// serve's plist, if it has one for the serve this app talks to, on this app's home, links to
+    /// the pool at `url` from its next start, or to none. A plist on another home is another serve's.
+    private func keepInPlist(_ url: String?) async {
+        let agent = LoginAgent.serve
+        guard agent.runs(on: PaddockHome.fromEnvironment()) else { return }
+        do {
+            try await Task.detached { try agent.setControl(url) }.value
+        } catch {
+            hostError = "serve changed, but its plist didn't, so the next login won't match: \(Self.message(error))"
+        }
+    }
+
+    /// Sends `request` to this Mac's serve, never through the pool, then reads again. True once
+    /// serve did it.
+    @discardableResult
+    private func ask(_ request: ServeRequest) async -> Bool {
+        guard !hosting else { return false }
+        hosting = true
+        hostError = nil
+        defer { hosting = false }
+        do {
+            _ = try await Task.detached { try ServeClient.send(request, local: true) }.value
+        } catch {
+            hostError = Self.message(error)
+            return false
+        }
+        await refreshIfOpen()
+        return true
+    }
+
     /// Reads again if the menu is open: a read with it closed would open a pool link nothing closes.
     private func refreshIfOpen() async {
         if reading != nil { await refresh() }
@@ -271,7 +386,7 @@ final class MenuModel {
         changing = agent.label
         agentError = nil
         let helper = Self.helperURL(agent)
-        let bundleID = Bundle.main.bundleIdentifier ?? "io.github.popaprozac.paddock"
+        let bundleID = Self.bundleID
         do {
             try await Task.detached {
                 switch action {
@@ -288,12 +403,16 @@ final class MenuModel {
         await readAgents()
     }
 
+    /// The app, as agents name it in Login Items.
+    private static var bundleID: String { Bundle.main.bundleIdentifier ?? "io.github.popaprozac.paddock" }
+
     /// Where this app keeps the agent's binary.
     nonisolated static func helperURL(_ agent: LoginAgent) -> URL {
         Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/\(agent.helper)")
     }
 
     private func readAgents() async {
+        let home = PaddockHome.fromEnvironment()
         agents = await Task.detached {
             [(LoginAgent.serve, "serve"), (LoginAgent.control, "Control plane")].compactMap { agent, name in
                 let status = agent.status()
@@ -305,7 +424,8 @@ final class MenuModel {
                    let built = (try? FileManager.default.attributesOfItem(atPath: program))?[.modificationDate] as? Date {
                     newer = built > since
                 }
-                return Agent(agent: agent, name: name, status: status, runsThisApp: program == helper, newerBuild: newer)
+                return Agent(agent: agent, name: name, status: status, runsThisApp: program == helper, newerBuild: newer,
+                             onThisHome: agent.runs(on: home))
             }
         }.value
     }

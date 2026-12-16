@@ -70,14 +70,15 @@ mid-write.
 
 `Paddock.app`, which `scripts/build.sh` makes with paddock inside it, shows in the menu bar what
 `top` shows: this Mac's slots and, logged in to a control plane, the pool's Macs. It also takes,
-views and gives back VMs. It reads every 2 s while its menu is open and not at all while it's
+views and gives back VMs, and sets this Mac up to serve them. It reads every 2 s while its menu is open and not at all while it's
 closed.
 
 - **Paddock home.** Opened from the Finder, the app doesn't see a `PADDOCK_HOME` set in a shell
   profile: choose the same folder with Change… beside Paddock home. It opens again on that folder,
   and says so when the folder isn't there, as when its drive isn't connected.
-- **Log in.** Under Pool, Log In… takes the line `paddock-control login-token` printed,
-  `paddock login <url> --token <token>`, and logs this Mac in as `paddock login` does. The app
+- **Log in.** Under Pool, Log In… takes what `paddock-control login-token` printed, pasted
+  whole: the token and the `paddock login` command under it, whose `<token>` it leaves alone, or
+  that command with the token in it. It logs this Mac in as `paddock login` does. The app
   logs in itself rather than running the CLI, so the token never shows in a list of processes.
   Log Out runs `paddock logout`.
 - **Your VMs.** The VMs this Mac's login holds in the pool, on any Mac, and those handed out on
@@ -90,8 +91,19 @@ closed.
   Mac is logged in to one, else this Mac's, as `paddock acquire` picks. Picking one runs
   `paddock acquire --image`, showing the pool's notes while it waits for its turn, and Cancel
   stops it. Once it's handed out, its view opens if it has a screen.
+- **This Mac.** Offer VMs switches `paddock offer` on and off, and a line says which pool `serve`
+  is in and whether its link is up, with Leave, or Join… to paste what `paddock-control join-token`
+  printed, as for Log In. Both go over `serve`'s socket, so a join token never shows in a list of
+  processes, and when `serve` has a plist on the app's home they add or remove its `--control`, so
+  the next login matches; the plist never gets the token. Leave asks first while the pool holds VMs
+  here, since leaving wipes them. A `serve` older than these shows neither. With no `serve` running
+  and no plist, Set Up serve… opens a window to pick images, slots of each, memory and a pool,
+  writes the plist [Running serve at login](hosts.md#running-serve-at-login) describes, running the
+  app's `paddock` on the app's home, and loads it.
 - **At login.** `serve` and the control plane, when they run as LaunchAgents, with Start, Stop,
-  Restart and Show Log (see [Running serve at login](hosts.md#running-serve-at-login)).
+  Restart and Show Log, and for a `serve` on the app's home, Edit…, the same window, which
+  changes its images, slots and memory, keeps its other options and restarts it, asking first
+  while a VM is in use (see [Running serve at login](hosts.md#running-serve-at-login)).
 
 ## Watching with paddock top
 

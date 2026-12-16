@@ -330,7 +330,9 @@ final class WarmPool {
                              report.usage = slot.current.flatMap { usage?.vms[$0.name] }
                              report.pool = slot.assigned ? slot.heldByPool : nil
                              return report
-                         })
+                         },
+                         offering: offering, control: control?.url.absoluteString,
+                         linked: control == nil ? nil : controlClient?.isLinked == true)
     }
 
     /// Saves every slot's state, as room allows, fills the warm ones and serves until Ctrl-C or

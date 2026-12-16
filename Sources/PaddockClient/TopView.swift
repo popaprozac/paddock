@@ -8,13 +8,21 @@ public struct MacStatus: Codable, Equatable, Sendable {
     public var online: Bool
     public var usage: MacUsage?  // none until serve has sampled twice, or while the Mac is offline
     public var slots: [ControlLink.SlotReport]
+    // This Mac's own status only; older serves leave them out.
+    public var offering: Bool?  // whether serve hands out VMs (paddock offer)
+    public var control: String? // the pool's URL, while this Mac is in one
+    public var linked: Bool?    // in a pool: whether its link is up now
 
-    public init(name: String, image: String?, online: Bool, usage: MacUsage?, slots: [ControlLink.SlotReport]) {
+    public init(name: String, image: String?, online: Bool, usage: MacUsage?, slots: [ControlLink.SlotReport],
+                offering: Bool? = nil, control: String? = nil, linked: Bool? = nil) {
         self.name = name
         self.image = image
         self.online = online
         self.usage = usage
         self.slots = slots
+        self.offering = offering
+        self.control = control
+        self.linked = linked
     }
 }
 

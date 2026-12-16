@@ -115,6 +115,12 @@ since `serve` deletes its VMs as it stops. Move to This App points the plist at 
 `paddock` and changes nothing else, then loads it again, which restarts `serve`. Stop unloads it
 until you start it again or log in again; to stop it for good, delete the plist.
 
+With no plist and no `serve` running, the app writes this plist itself: Set Up serve… under This
+Mac picks the images, slots of each, memory and a pool, runs the app's own `paddock` with
+`PADDOCK_HOME` set to the app's home, and loads it. Edit… in `serve`'s menu changes the images,
+slots and memory later and restarts `serve`. Join… and Leave under This Mac add and remove the
+two `--control` lines; the join token goes to `serve` over its socket and never into the plist.
+
 To run the control plane at login too, see
 [Running it on a Mac at login](control-plane.md#running-it-on-a-mac-at-login).
 
