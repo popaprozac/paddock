@@ -30,8 +30,11 @@ extension HeadlessVM {
         let saved = try await runStep(TaskScripts.save(since: base, windows: windows), "commit and bundle the result")
         // The commits the command made come back all the same.
         if saved.contains(TaskScripts.uncommitted) {
-            output("paddock: git couldn't commit the changes the command left uncommitted, so they stay in the "
-                + "clone in the VM, " + (windows ? #"%USERPROFILE%\paddock\work"# : "~/paddock/work"))
+            // Off the main actor: a send waits for its reader, and for the pool that's the main actor.
+            await Task.detached {
+                output("paddock: git couldn't commit the changes the command left uncommitted, so they stay in the "
+                    + "clone in the VM, " + (windows ? #"%USERPROFILE%\paddock\work"# : "~/paddock/work"))
+            }.value
         }
         let changed = saved.last == "changed"
         if changed {
