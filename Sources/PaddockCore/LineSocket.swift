@@ -223,8 +223,8 @@ public enum ResponderPipe {
     /// A responder to give the handler, and the lines it sends, ending once it finishes. A line is
     /// read only when the stream is asked for the next one, so a handler sending faster than the
     /// lines are taken, as exec's output does to a slow link to the control plane, waits once
-    /// 1 MiB is waiting, instead of serve holding everything it sends. Handlers on serve's main
-    /// actor send far less, so only one sending from a thread of its own ever waits.
+    /// 1 MiB is waiting, instead of serve holding everything it sends. serve's main actor takes the
+    /// lines, so a handler there only finishes, which never waits, and sends from another thread.
     public static func make() throws -> (Responder, AsyncStream<String>) {
         let (handlerEnd, readerEnd) = try socketPair()
         var size: Int32 = 1 << 20
