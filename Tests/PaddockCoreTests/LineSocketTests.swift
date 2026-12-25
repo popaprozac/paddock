@@ -285,4 +285,60 @@ import Testing
         for await _ in lines { count += 1 }
         #expect(count == 10_000)
     }
+
+    /// Whether `body` returns soon, on a thread of its own: one that never does fails the test
+    /// instead of hanging the run.
+    private func returnsSoon(_ body: @escaping @Sendable () -> Void) async throws -> Bool {
+        let returned = OSAllocatedUnfairLock(initialState: false)
+        Thread.detachNewThread {
+            body()
+            returned.withLock { $0 = true }
+        }
+        for _ in 0..<200 where !returned.withLock({ $0 }) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        return returned.withLock { $0 }
+    }
+
+    /// serve's main actor asks this of an exec whose output waits for a slow link, and is also what
+    /// takes that output: waiting here for the send stopped serve for good.
+    @Test func saysWhetherItFinishedWhileASendWaits() async throws {
+        let (responder, lines) = try ResponderPipe.make()
+        let sent = OSAllocatedUnfairLock(initialState: false)
+        Thread.detachNewThread {
+            responder.send(String(repeating: "y", count: 4 << 20))  // more than the pipe holds
+            sent.withLock { $0 = true }
+            responder.finish()
+        }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(!sent.withLock { $0 })
+        #expect(try await returnsSoon { _ = responder.isFinished })
+        #expect(try await returnsSoon { _ = responder.clientHungUp })
+        var count = 0
+        for await _ in lines { count += 1 }
+        #expect(count == 1)
+        #expect(responder.isFinished)
+    }
+
+    /// The main actor ends an exec whose output may have just filled the pipe. The last line still
+    /// comes, after what was sent before it.
+    @Test func finishesWithoutWaitingForItsReader() async throws {
+        var ends: [Int32] = [0, 0]
+        try #require(socketpair(AF_UNIX, SOCK_STREAM, 0, &ends) == 0)
+        let (handler, reader) = (ends[0], ends[1])
+        UnixSocket.configure(handler, readTimeout: nil)
+        UnixSocket.configure(reader, readTimeout: 5)
+        defer { close(reader) }
+        var filled = 0
+        let flags = fcntl(handler, F_GETFL)
+        _ = fcntl(handler, F_SETFL, flags | O_NONBLOCK)  // macOS ignores MSG_DONTWAIT when sending
+        while Darwin.send(handler, "y", 1, 0) == 1 { filled += 1 }
+        _ = fcntl(handler, F_SETFL, flags)
+        let responder = Responder(fd: handler)
+        #expect(try await returnsSoon { responder.finish("last") })
+        var got = Data()
+        while let chunk = UnixSocket.read(upTo: 64 * 1024, from: reader) { got.append(chunk) }
+        #expect(String(decoding: got, as: UTF8.self) == String(repeating: "y", count: filled) + "last\n")
+        #expect(responder.isFinished)
+    }
 }

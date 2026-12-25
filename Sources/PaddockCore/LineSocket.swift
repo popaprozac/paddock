@@ -99,9 +99,13 @@ public final class LineServer: @unchecked Sendable {
 }
 
 /// One connection's way back to its client: any number of lines, then `finish`.
+///
+/// A send waits while the client isn't reading, so only the sending thread does: `isFinished`,
+/// `clientHungUp` and `finish`, which serve's main actor calls, never wait for one.
 public final class Responder: @unchecked Sendable {
     private let fd: Int32
-    private let finished = OSAllocatedUnfairLock(initialState: false)
+    private let finished = OSAllocatedUnfairLock(initialState: false)  // never held during a write
+    private let writes = DispatchQueue(label: "paddock.responder")  // every write, then the close
 
     init(fd: Int32) {
         self.fd = fd
@@ -123,8 +127,8 @@ public final class Responder: @unchecked Sendable {
     /// finished.
     public func send(lines: [String]) {
         guard !lines.isEmpty else { return }
-        finished.withLock { finished in
-            if !finished {
+        writes.sync {
+            if !isFinished {
                 _ = UnixSocket.writeAll(Data((lines.joined(separator: "\n") + "\n").utf8), to: fd)
             }
         }
@@ -134,8 +138,8 @@ public final class Responder: @unchecked Sendable {
     /// once finished or when the client has gone.
     @discardableResult
     public func send(_ line: String, then bytes: Data) -> Bool {
-        finished.withLock { finished in
-            !finished && UnixSocket.writeAll(Data((line + "\n").utf8) + bytes, to: fd)
+        writes.sync {
+            !isFinished && UnixSocket.writeAll(Data((line + "\n").utf8) + bytes, to: fd)
         }
     }
 
@@ -157,15 +161,19 @@ public final class Responder: @unchecked Sendable {
         }
     }
 
-    /// Sends a last line, if given, and closes the connection. Later calls do nothing.
+    /// Sends a last line, if given, and closes the connection, both after any send still under way
+    /// and without waiting for either. Later calls do nothing.
     public func finish(_ line: String? = nil) {
-        finished.withLock { finished in
-            guard !finished else { return }
+        let first = finished.withLock { finished in
+            defer { finished = true }
+            return !finished
+        }
+        guard first else { return }
+        writes.async { [fd] in  // not self: deinit calls this
             if let line {
                 UnixSocket.writeLine(line, to: fd)
             }
             close(fd)
-            finished = true
         }
     }
 
